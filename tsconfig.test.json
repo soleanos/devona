@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.json","compilerOptions":{"rootDir":".","outDir":".tests"},"include":["tests/**/*.ts","src/game/engine.ts"]}
