@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <title>DEVONA 3D • Les failles de l'Académie</title>
     <link rel="icon" href="assets/art/p0.webp" />
@@ -26,7 +26,7 @@
     <div id="top-bar">
       <div class="brand-chip">DEVONA <span>3D</span></div>
       <div class="top-actions">
-        <span id="gamepad-badge" class="pill hidden">MANETTE CONNECTÉE</span>
+        <span id="gamepad-badge" class="pill hidden">MANETTE</span>
         <button id="btn-sound" class="pill-btn" type="button">SON : ON</button>
         <button id="btn-back-campus" class="pill-btn hidden" type="button">
           ← CAMPUS
@@ -55,12 +55,10 @@
         </div>
 
         <div class="controls-legend">
-          <span><b>ZQSD / Flèches</b> Déplacer</span>
-          <span><b>Shift</b> Sprint</span>
-          <span><b>Souris (glisser)</b> Caméra</span>
-          <span><b>E</b> Interagir</span>
-          <span><b>1 · 2 · 3 · R</b> Compétences</span>
-          <span><b>Manette PS5/Xbox</b> Supportée</span>
+          <span><b>Mobile</b> Joystick 360° + Glisser Caméra</span>
+          <span><b>PC</b> ZQSD / Flèches + Shift + E</span>
+          <span><b>Combat</b> 1 · 2 · 3 · R ou Tactile</span>
+          <span><b>Manette</b> PS5 / Xbox</span>
         </div>
       </div>
     </section>
@@ -79,19 +77,31 @@
         </div>
       </div>
 
+      <!-- Mobile / Touch Virtual Analog Joystick -->
+      <div id="touch-joystick-zone" aria-label="Joystick virtuel">
+        <div id="joystick-base">
+          <div id="joystick-knob"></div>
+        </div>
+        <div class="joystick-hint">DÉPLACER</div>
+      </div>
+
+      <!-- Right-side Mobile Action & Quick Rift Buttons -->
       <div class="campus-quick-bar">
+        <button id="btn-touch-interact" class="touch-interact-btn hidden" type="button">
+          ⚡ INTERAGIR
+        </button>
         <button id="btn-quick-boss" class="quick-rift-btn" type="button">
-          ⚡ TÉLÉPORTATION FAILLE (BOSS)
+          ⚡ FAILLE (BOSS)
         </button>
       </div>
 
-      <div id="interact-prompt" class="hidden">
+      <button id="interact-prompt" class="hidden" type="button">
         <span class="prompt-key">E</span>
         <div class="prompt-copy">
           <strong id="prompt-label">TERMINAL</strong>
           <small id="prompt-sub">Interagir</small>
         </div>
-      </div>
+      </button>
 
       <div id="dialogue-box" class="hidden">
         <img id="dlg-portrait" src="assets/art/p3.webp" alt="" />
@@ -99,7 +109,7 @@
           <div class="dlg-speaker" id="dlg-speaker">Professeure Strategia</div>
           <p id="dlg-text"></p>
         </div>
-        <button id="dlg-close" class="cta-mini" type="button">OK [E]</button>
+        <button id="dlg-close" class="cta-mini" type="button">OK</button>
       </div>
     </section>
 

@@ -2,16 +2,20 @@ import * as THREE from "three";
 import { BossChapter, HeroConfig } from "../game/data";
 import { CharacterRig, createCharacterRig } from "../world/character";
 import { SoundEngine } from "../audio/sound";
+import {
+  createHydraArmorTexture,
+  createRiftFloorTextures,
+} from "../world/textures";
 
 export interface CombatSnapshot {
   hp: number;
   maxHp: number;
   bossHp: number;
   bossMaxHp: number;
-  atb: number; // 0..100
-  rupture: number; // 0..100
-  bossForm: number; // 0 | 1 | 2
-  bossCharge: number; // 0..100
+  atb: number;
+  rupture: number;
+  bossForm: number;
+  bossCharge: number;
   guarding: boolean;
   staggered: boolean;
   combo: number;
@@ -24,7 +28,7 @@ export interface FloatingPop {
   subtext?: string;
   color: string;
   big?: boolean;
-  x: number; // normalized 0..1
+  x: number;
   y: number;
 }
 
@@ -33,8 +37,7 @@ interface ActiveVfx {
   vel?: THREE.Vector3;
   age: number;
   maxAge: number;
-  kind: "slash" | "bolt" | "ring" | "beam" | "spark";
-  target?: THREE.Vector3;
+  kind: "slash" | "bolt" | "ring" | "beam";
 }
 
 export class CombatArena {
@@ -76,7 +79,7 @@ export class CombatArena {
   // Animation & Camera director
   private heroBasePos = new THREE.Vector3(-2.6, 0, 5.2);
   private heroCurrentPos = new THREE.Vector3(-2.6, 0, 5.2);
-  private bossBasePos = new THREE.Vector3(0.4, 1.4, -4.2);
+  private bossBasePos = new THREE.Vector3(0.4, 1.4, -4.4);
   private attackAnimTimer = 0;
   private attackMoveKind: 0 | 1 | 2 | 3 = 0;
   private bossAttackAnim = 0;
@@ -110,71 +113,91 @@ export class CombatArena {
     this.statusText = chapter.forms[0].cue;
 
     // Dramatic Rift Lighting
-    const hemi = new THREE.HemisphereLight(0x88b2ff, 0x220828, 0.9);
+    const hemi = new THREE.HemisphereLight(0xa5b4fc, 0x2e1065, 1.15);
     this.group.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xeef6ff, 1.6);
+    const keyLight = new THREE.DirectionalLight(0xeef6ff, 1.8);
     keyLight.position.set(10, 18, 12);
     keyLight.castShadow = true;
     this.group.add(keyLight);
 
-    const crimsonRim = new THREE.DirectionalLight(0xff2a6d, 1.3);
+    const crimsonRim = new THREE.DirectionalLight(0xff2a6d, 1.6);
     crimsonRim.position.set(-14, 10, -14);
     this.group.add(crimsonRim);
 
-    // Hexagonal Obsidian Rift Platform
+    const cyanRim = new THREE.DirectionalLight(0x00f5d4, 1.1);
+    cyanRim.position.set(14, 6, 8);
+    this.group.add(cyanRim);
+
+    // Panoramic 3D Rift Backdrop Dome using b3.webp
+    const texLoader = new THREE.TextureLoader();
+    const riftTex = texLoader.load("assets/art/b3.webp");
+    riftTex.colorSpace = THREE.SRGBColorSpace;
+    const riftDome = new THREE.Mesh(
+      new THREE.CylinderGeometry(58, 58, 42, 40, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: riftTex,
+        side: THREE.BackSide,
+        fog: false,
+        color: 0xc4b5fd,
+      }),
+    );
+    riftDome.position.y = 12;
+    riftDome.rotation.y = Math.PI * 0.5;
+    this.group.add(riftDome);
+
+    // Reflective Obsidian Neon-Circuit Arena Floor
+    const floorTex = createRiftFloorTextures();
     const plat = new THREE.Mesh(
-      new THREE.CylinderGeometry(11.5, 10.2, 1.2, 6),
+      new THREE.CylinderGeometry(12.2, 10.8, 1.2, 32),
       new THREE.MeshStandardMaterial({
-        color: 0x0c0e1c,
-        roughness: 0.25,
-        metalness: 0.65,
+        map: floorTex.map,
+        bumpMap: floorTex.bumpMap,
+        bumpScale: 0.06,
+        emissive: 0xffffff,
+        emissiveMap: floorTex.emissiveMap,
+        emissiveIntensity: 1.35,
+        roughness: 0.16,
+        metalness: 0.72,
       }),
     );
     plat.position.y = -0.6;
     plat.receiveShadow = true;
     this.group.add(plat);
 
-    const hexBorder = new THREE.Mesh(
-      new THREE.RingGeometry(10.8, 11.4, 6),
-      new THREE.MeshBasicMaterial({
-        color: 0xff2a6d,
-        side: THREE.DoubleSide,
-      }),
-    );
-    hexBorder.rotation.x = -Math.PI / 2;
-    hexBorder.rotation.z = Math.PI / 6;
-    hexBorder.position.y = 0.03;
-    this.group.add(hexBorder);
+    // 3D Crimson Japanese Torii Gates flanking the Rift Arena (matching b3.webp!)
+    this.buildToriiGate(0, -13.5, 1.25, 0);
+    this.buildToriiGate(-13.5, -5.5, 0.95, 0.72);
+    this.buildToriiGate(13.5, -5.5, 0.95, -0.72);
 
     // Floating Abyss Rings & Crystal Shards
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(15 + i * 4.5, 0.1, 8, 48),
+        new THREE.TorusGeometry(16 + i * 4.5, 0.12, 8, 48),
         new THREE.MeshBasicMaterial({
           color: i % 2 === 0 ? 0xff2a6d : 0x00f5d4,
           transparent: true,
-          opacity: 0.35 - i * 0.07,
+          opacity: 0.48 - i * 0.08,
         }),
       );
-      ring.rotation.x = Math.PI / 2 + (i - 1) * 0.2;
-      ring.position.y = -3 + i * 4.5;
+      ring.rotation.x = Math.PI / 2 + (i - 1) * 0.18;
+      ring.position.y = -2 + i * 4.5;
       this.group.add(ring);
       this.arenaRings.push(ring);
     }
 
     const shardMat = new THREE.MeshStandardMaterial({
-      color: 0x161229,
-      emissive: 0x450920,
-      emissiveIntensity: 0.5,
-      roughness: 0.3,
-      metalness: 0.7,
+      color: 0x1e1b4b,
+      emissive: 0x701a75,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      metalness: 0.8,
     });
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
-      const dist = 14.5 + (i % 3) * 3;
+      const dist = 16.5 + (i % 3) * 3;
       const shard = new THREE.Mesh(
-        new THREE.ConeGeometry(0.9, 3.8 + (i % 3) * 1.4, 5),
+        new THREE.ConeGeometry(0.95, 4.0 + (i % 3) * 1.4, 5),
         shardMat,
       );
       shard.position.set(
@@ -199,28 +222,31 @@ export class CombatArena {
     );
     this.group.add(this.hero.root);
 
-    // Towering 3D Hydra Boss
+    // Towering 3D Cyber-Hydra Boss with metallic dragon-scale PBR texture
     this.bossRoot.position.copy(this.bossBasePos);
     this.group.add(this.bossRoot);
 
     this.bossCoreMat = new THREE.MeshStandardMaterial({
       color: chapter.forms[0].color,
       emissive: chapter.forms[0].color,
-      emissiveIntensity: 1.8,
-      roughness: 0.2,
-      metalness: 0.7,
+      emissiveIntensity: 2.2,
+      roughness: 0.18,
+      metalness: 0.65,
     });
+    const hydraTex = createHydraArmorTexture();
     const darkArmorMat = new THREE.MeshStandardMaterial({
-      color: 0x2b3054,
-      emissive: 0x161233,
-      emissiveIntensity: 0.45,
-      roughness: 0.3,
-      metalness: 0.72,
+      map: hydraTex.map,
+      bumpMap: hydraTex.bumpMap,
+      bumpScale: 0.14,
+      color: 0x3b4270,
+      emissive: 0x1e1642,
+      emissiveIntensity: 0.55,
+      roughness: 0.28,
+      metalness: 0.78,
     });
 
-    // Core body
     this.bossCore = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.55, 1),
+      new THREE.OctahedronGeometry(1.45, 1),
       this.bossCoreMat,
     );
     this.bossCore.position.y = 1.6;
@@ -228,51 +254,65 @@ export class CombatArena {
     this.bossRoot.add(this.bossCore);
 
     const torsoShell = new THREE.Mesh(
-      new THREE.ConeGeometry(1.9, 3.2, 6),
+      new THREE.ConeGeometry(2.0, 3.4, 6),
       darkArmorMat,
     );
     torsoShell.position.y = 1.4;
     torsoShell.rotation.x = Math.PI;
     this.bossRoot.add(torsoShell);
 
-    // 3 Articulated Hydra Heads
+    // 3 Articulated Cyber-Dragon Heads with glowing slit eyes & crown spikes
     for (let h = 0; h < 3; h++) {
       const headGroup = new THREE.Group();
-      const offsetX = (h - 1) * 1.9;
-      const offsetY = h === 1 ? 3.2 : 2.55;
-      headGroup.position.set(offsetX, offsetY, 0.55);
+      const offsetX = (h - 1) * 2.15;
+      const offsetY = h === 1 ? 3.35 : 2.6;
+      headGroup.position.set(offsetX, offsetY, 0.65);
 
-      const neck = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.42, 1.5, 6),
-        darkArmorMat,
-      );
-      neck.position.set(0, -0.65, -0.35);
-      neck.rotation.x = 0.45;
-      headGroup.add(neck);
+      // Segmented dragon neck
+      for (let s = 0; s < 3; s++) {
+        const seg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32 + s * 0.05, 0.38 + s * 0.06, 0.65, 6),
+          darkArmorMat,
+        );
+        seg.position.set(0, -0.45 - s * 0.45, -0.25 - s * 0.22);
+        seg.rotation.x = 0.45;
+        headGroup.add(seg);
+      }
 
       const skull = new THREE.Mesh(
-        new THREE.ConeGeometry(0.62, 1.65, 5),
+        new THREE.ConeGeometry(0.68, 1.85, 5),
         darkArmorMat,
       );
       skull.rotation.x = Math.PI / 2;
       skull.castShadow = true;
       headGroup.add(skull);
 
-      const jawGlow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 0.18, 0.7),
-        this.bossCoreMat,
-      );
-      jawGlow.position.set(0, -0.12, 0.35);
-      headGroup.add(jawGlow);
-
-      // Horns
+      // Glowing cyber-eyes
       [-1, 1].forEach((side) => {
-        const horn = new THREE.Mesh(
-          new THREE.ConeGeometry(0.14, 0.9, 4),
+        const eye = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.09, 0.25),
           this.bossCoreMat,
         );
-        horn.position.set(side * 0.38, 0.35, -0.25);
-        horn.rotation.set(-0.5, 0, side * -0.45);
+        eye.position.set(side * 0.26, 0.14, 0.42);
+        eye.rotation.z = side * -0.25;
+        headGroup.add(eye);
+      });
+
+      const jawGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.48, 0.16, 0.72),
+        this.bossCoreMat,
+      );
+      jawGlow.position.set(0, -0.18, 0.42);
+      headGroup.add(jawGlow);
+
+      // Dragon crown horns
+      [-1, 0, 1].forEach((side) => {
+        const horn = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, side === 0 ? 1.15 : 0.95, 4),
+          side === 0 ? this.bossCoreMat : darkArmorMat,
+        );
+        horn.position.set(side * 0.42, 0.42, -0.28);
+        horn.rotation.set(-0.55, 0, side * -0.48);
         headGroup.add(horn);
       });
 
@@ -280,15 +320,15 @@ export class CombatArena {
       this.bossHeads.push(headGroup);
     }
 
-    // 6 Orbiting Armor / Hexagonal Port Plates
+    // 6 Orbiting Hexagonal Armor / Port Plates
     for (let i = 0; i < 6; i++) {
       const plate = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.7, 0.7, 0.18, 6),
+        new THREE.CylinderGeometry(0.76, 0.76, 0.18, 6),
         darkArmorMat,
       );
       plate.rotation.x = Math.PI / 2;
       const trim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.68, 0.05, 6, 6),
+        new THREE.TorusGeometry(0.74, 0.065, 6, 6),
         this.bossCoreMat,
       );
       plate.add(trim);
@@ -299,20 +339,68 @@ export class CombatArena {
     this.bossAuraMat = new THREE.MeshBasicMaterial({
       color: chapter.forms[0].color,
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.8,
       side: THREE.DoubleSide,
     });
     this.bossAuraRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.6, 3.1, 32),
+      new THREE.RingGeometry(2.7, 3.25, 32),
       this.bossAuraMat,
     );
     this.bossAuraRing.rotation.x = -Math.PI / 2;
-    this.bossAuraRing.position.set(this.bossBasePos.x, 0.05, this.bossBasePos.z);
+    this.bossAuraRing.position.set(
+      this.bossBasePos.x,
+      0.06,
+      this.bossBasePos.z,
+    );
     this.group.add(this.bossAuraRing);
 
-    this.bossLight = new THREE.PointLight(chapter.forms[0].color, 10, 18);
+    this.bossLight = new THREE.PointLight(chapter.forms[0].color, 12, 22);
     this.bossLight.position.set(0, 3.5, -3.5);
     this.group.add(this.bossLight);
+  }
+
+  private buildToriiGate(x: number, z: number, scale: number, rotY: number) {
+    const g = new THREE.Group();
+    const toriiMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.45,
+      roughness: 0.4,
+      metalness: 0.3,
+    });
+    const darkTopMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.35,
+      metalness: 0.6,
+    });
+
+    [-2.4, 2.4].forEach((px) => {
+      const p = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8),
+        toriiMat,
+      );
+      p.position.set(px, 3.1, 0);
+      g.add(p);
+    });
+
+    const topBeam = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 0.48, 0.62),
+      darkTopMat,
+    );
+    topBeam.position.set(0, 6.35, 0);
+    g.add(topBeam);
+
+    const subBeam = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 0.36, 0.44),
+      toriiMat,
+    );
+    subBeam.position.set(0, 5.2, 0);
+    g.add(subBeam);
+
+    g.position.set(x, 0, z);
+    g.scale.setScalar(scale);
+    g.rotation.y = rotY;
+    this.group.add(g);
   }
 
   public getSnapshot(): CombatSnapshot {
@@ -382,7 +470,7 @@ export class CombatArena {
     if (weak) {
       this.combo++;
       this.rupture = Math.min(100, this.rupture + 34);
-      this.atb = 35; // "1 MORE!" style bonus ATB charge
+      this.atb = 35;
       this.shakeIntensity = 0.32;
       if (this.heroConfig.healOnWeak > 0) {
         this.hp = Math.min(this.maxHp, this.hp + this.heroConfig.healOnWeak);
@@ -448,7 +536,8 @@ export class CombatArena {
       x: 0.52,
       y: 0.28,
     });
-    this.statusText = "RUPTURE ! L'Hydre est en CHOC — toutes vos attaques percent sa garde !";
+    this.statusText =
+      "RUPTURE ! L'Hydre est en CHOC — toutes vos attaques percent sa garde !";
 
     if (this.bossHp <= 0) {
       this.outcome = "victory";
@@ -504,17 +593,20 @@ export class CombatArena {
 
     if (this.hp <= 0) {
       this.outcome = "defeat";
-      this.statusText = "Système surchargé… Réessayez la Faille ou calibrez les terminaux du campus !";
+      this.statusText =
+        "Système surchargé… Réessayez la Faille ou calibrez les terminaux du campus !";
     } else {
       this.shiftBossForm();
     }
   }
 
   private spawnSlashVfx(color: number) {
-    const target = this.bossRoot.position.clone().add(new THREE.Vector3(0, 2, 0));
+    const target = this.bossRoot.position
+      .clone()
+      .add(new THREE.Vector3(0, 2, 0));
     for (let i = 0; i < 2; i++) {
       const arc = new THREE.Mesh(
-        new THREE.TorusGeometry(2.4, 0.14, 8, 28, Math.PI * 1.1),
+        new THREE.TorusGeometry(2.5, 0.16, 8, 28, Math.PI * 1.15),
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
@@ -530,17 +622,25 @@ export class CombatArena {
 
   private spawnArrowVolley(color: number) {
     const start = this.heroCurrentPos.clone().add(new THREE.Vector3(0, 1.5, 0));
-    const target = this.bossRoot.position.clone().add(new THREE.Vector3(0, 2.2, 0));
+    const target = this.bossRoot.position
+      .clone()
+      .add(new THREE.Vector3(0, 2.2, 0));
     for (let i = 0; i < 5; i++) {
       const bolt = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6),
+        new THREE.CylinderGeometry(0.07, 0.07, 1.9, 6),
         new THREE.MeshBasicMaterial({ color }),
       );
-      bolt.position.copy(start).add(new THREE.Vector3((i - 2) * 0.45, 0.25 * (i % 2), 0));
+      bolt.position
+        .copy(start)
+        .add(new THREE.Vector3((i - 2) * 0.45, 0.25 * (i % 2), 0));
       bolt.lookAt(target);
       bolt.rotateX(Math.PI / 2);
       this.group.add(bolt);
-      const dir = target.clone().sub(bolt.position).normalize().multiplyScalar(28);
+      const dir = target
+        .clone()
+        .sub(bolt.position)
+        .normalize()
+        .multiplyScalar(28);
       this.vfxList.push({
         mesh: bolt,
         vel: dir,
@@ -553,11 +653,11 @@ export class CombatArena {
 
   private spawnShockwave(color: number) {
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.6, 1.2, 32),
+      new THREE.RingGeometry(0.6, 1.3, 32),
       new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.95,
         side: THREE.DoubleSide,
       }),
     );
@@ -571,11 +671,11 @@ export class CombatArena {
     const colors = [0x00f5d4, 0xffc300, 0xff2a6d];
     colors.forEach((col, i) => {
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.9, 18, 12, 1, true),
+        new THREE.CylinderGeometry(0.5, 0.95, 18, 12, 1, true),
         new THREE.MeshBasicMaterial({
           color: col,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.9,
           side: THREE.DoubleSide,
         }),
       );
@@ -591,7 +691,9 @@ export class CombatArena {
   }
 
   private spawnBossBeam() {
-    const start = this.bossRoot.position.clone().add(new THREE.Vector3(0, 2.2, 1));
+    const start = this.bossRoot.position
+      .clone()
+      .add(new THREE.Vector3(0, 2.2, 1));
     const end = this.heroCurrentPos.clone().add(new THREE.Vector3(0, 1.2, 0));
     const mid = start.clone().lerp(end, 0.5);
     const len = start.distanceTo(end);
@@ -611,7 +713,6 @@ export class CombatArena {
   }
 
   public update(dt: number, time: number, camera: THREE.PerspectiveCamera) {
-    // Environment animation
     this.arenaRings.forEach((r, i) => {
       r.rotation.z = time * (i % 2 === 0 ? 0.35 : -0.28);
     });
@@ -620,7 +721,6 @@ export class CombatArena {
       s.rotation.y += dt * 0.25;
     });
 
-    // Combat timers
     if (this.outcome === "fighting") {
       this.atb = Math.min(100, this.atb + dt * 58);
 
@@ -640,11 +740,12 @@ export class CombatArena {
       }
     }
 
-    // Hero dash / attack animation
     let attackPhase = 0;
     if (this.attackAnimTimer > 0) {
       this.attackAnimTimer = Math.max(0, this.attackAnimTimer - dt);
-      attackPhase = 1 - this.attackAnimTimer / (this.attackMoveKind === 3 ? 1.25 : 0.72);
+      attackPhase =
+        1 -
+        this.attackAnimTimer / (this.attackMoveKind === 3 ? 1.25 : 0.72);
       if (this.attackMoveKind === 0) {
         const dashT = Math.sin(attackPhase * Math.PI);
         this.heroCurrentPos.lerpVectors(
@@ -660,9 +761,14 @@ export class CombatArena {
     }
 
     this.hero.root.position.copy(this.heroCurrentPos);
-    this.hero.updateAnim(dt, time, this.attackMoveKind === 0 && attackPhase > 0 ? 10 : 0, attackPhase, this.guarding);
+    this.hero.updateAnim(
+      dt,
+      time,
+      this.attackMoveKind === 0 && attackPhase > 0 ? 10 : 0,
+      attackPhase,
+      this.guarding,
+    );
 
-    // Boss 3D form posture & animation
     const targetElev =
       this.outcome === "victory"
         ? -4.5
@@ -688,25 +794,24 @@ export class CombatArena {
 
     if (this.bossHitFlash > 0) {
       this.bossHitFlash -= dt;
-      this.bossCoreMat.emissiveIntensity = 4.2;
+      this.bossCoreMat.emissiveIntensity = 4.6;
     } else {
-      this.bossCoreMat.emissiveIntensity = 1.6 + Math.sin(time * 4) * 0.35;
+      this.bossCoreMat.emissiveIntensity = 1.9 + Math.sin(time * 4) * 0.35;
     }
 
-    // Undulating 3 Hydra heads
     this.bossHeads.forEach((h, idx) => {
       h.position.y =
-        (idx === 1 ? 3.2 : 2.55) + Math.sin(time * 3.1 + idx * 1.7) * 0.26;
+        (idx === 1 ? 3.35 : 2.6) + Math.sin(time * 3.1 + idx * 1.7) * 0.26;
       h.rotation.y = Math.sin(time * 1.8 + idx * 2.1) * 0.28;
       h.rotation.x =
         this.staggerTimer > 0 ? 0.55 : Math.cos(time * 2.2 + idx) * 0.14;
     });
 
-    // 6 Orbiting armor plates change formation per Boss Form!
     const shieldRadius =
-      this.bossForm === 2 ? 2.1 : this.bossForm === 1 ? 3.8 : 3.2;
+      this.bossForm === 2 ? 2.1 : this.bossForm === 1 ? 3.9 : 3.3;
     this.bossShields.forEach((plate, i) => {
-      const ang = time * (this.bossForm === 2 ? 2.4 : 0.9) + (i / 6) * Math.PI * 2;
+      const ang =
+        time * (this.bossForm === 2 ? 2.4 : 0.9) + (i / 6) * Math.PI * 2;
       plate.position.set(
         Math.cos(ang) * shieldRadius,
         1.8 + (this.bossForm === 1 ? Math.sin(ang * 2) * 0.7 : 0),
@@ -726,7 +831,6 @@ export class CombatArena {
       this.bossRoot.position.z + 1.5,
     );
 
-    // Update active VFX
     for (let i = this.vfxList.length - 1; i >= 0; i--) {
       const v = this.vfxList[i];
       v.age += dt;
@@ -755,18 +859,17 @@ export class CombatArena {
       }
     }
 
-    // Persona 5 / FF7 Cinematic Camera Director
     if (this.camTimer > 0) {
       this.camTimer -= dt;
       if (this.camTimer <= 0) this.camMode = "idle";
     }
 
-    let camTargetPos = new THREE.Vector3(
+    const camTargetPos = new THREE.Vector3(
       -5.8 + Math.sin(time * 0.55) * 0.7,
       3.6 + Math.cos(time * 0.4) * 0.2,
-      12.2,
+      12.4,
     );
-    let camLook = new THREE.Vector3(0.2, 2.3 + targetElev * 0.3, -3.5);
+    const camLook = new THREE.Vector3(0.2, 2.3 + targetElev * 0.3, -3.5);
 
     if (this.camMode === "dash") {
       camTargetPos.set(4.5, 2.4, 2.0);

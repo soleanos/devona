@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import "./style.css";
 import { CAMPUS_TERMINALS, CHAPTERS, HEROES } from "./game/data";
 import { SoundEngine } from "./audio/sound";
@@ -9,6 +13,8 @@ type GameMode = "title" | "campus" | "combat";
 
 class DevonaGame {
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private sound = new SoundEngine();
@@ -23,12 +29,20 @@ class DevonaGame {
   private activeInteractable: CampusInteractable | null = null;
   private dialogueOpen = false;
 
-  // Input state
+  // Keyboard & Pointer Camera state
   private keys = new Set<string>();
-  private draggingCam = false;
+  private camPointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private prevPadButtons: boolean[] = [];
+
+  // Mobile Virtual Analog Joystick state
+  private joyPointerId: number | null = null;
+  private joyCenterX = 0;
+  private joyCenterY = 0;
+  private joyMoveX = 0;
+  private joyMoveZ = 0;
+  private joySprint = false;
 
   // DOM refs
   private elFlash = document.getElementById("transition-flash")!;
@@ -41,6 +55,10 @@ class DevonaGame {
   private elPrompt = document.getElementById("interact-prompt")!;
   private elPromptLabel = document.getElementById("prompt-label")!;
   private elPromptSub = document.getElementById("prompt-sub")!;
+  private elTouchInteract = document.getElementById("btn-touch-interact")!;
+  private elJoyZone = document.getElementById("touch-joystick-zone")!;
+  private elJoyBase = document.getElementById("joystick-base")!;
+  private elJoyKnob = document.getElementById("joystick-knob")!;
   private elDialogue = document.getElementById("dialogue-box")!;
   private elDlgPortrait = document.getElementById("dlg-portrait") as HTMLImageElement;
   private elDlgSpeaker = document.getElementById("dlg-speaker")!;
@@ -66,20 +84,29 @@ class DevonaGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.1;
 
-    this.scene.background = new THREE.Color(0x060914);
-    this.scene.fog = new THREE.FogExp2(0x060914, 0.017);
+    this.scene.background = new THREE.Color(0x38bdf8);
+    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
 
     this.camera = new THREE.PerspectiveCamera(
-      52,
+      54,
       window.innerWidth / window.innerHeight,
       0.1,
-      160,
+      200,
     );
 
-    // Starfield sky dome
-    this.addStarfield();
+    // Three.js Post-Processing Pipeline with Real Neon UnrealBloomPass
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.42, // strength (tuned crisp for sunlit campus, boosted in Rift combat)
+      0.45, // radius
+      0.82, // threshold
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     // Campus World
     this.campus = new CampusWorld(HEROES[this.heroIndex]);
@@ -87,32 +114,8 @@ class DevonaGame {
 
     this.buildHeroSelector();
     this.bindEvents();
+    this.bindTouchJoystick();
     this.animate();
-  }
-
-  private addStarfield() {
-    const count = 420;
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const r = 65 + Math.random() * 55;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.random() * Math.PI * 0.48;
-      pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      pos[i * 3 + 1] = r * Math.cos(phi) + 8;
-      pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const stars = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({
-        color: 0xdbeafe,
-        size: 0.45,
-        transparent: true,
-        opacity: 0.75,
-      }),
-    );
-    this.scene.add(stars);
   }
 
   private buildHeroSelector() {
@@ -141,11 +144,68 @@ class DevonaGame {
     });
   }
 
+  private bindTouchJoystick() {
+    const maxRadius = 46;
+
+    const updateStick = (clientX: number, clientY: number) => {
+      const dx = clientX - this.joyCenterX;
+      const dy = clientY - this.joyCenterY;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, maxRadius);
+      const ang = Math.atan2(dy, dx);
+      const kx = Math.cos(ang) * clamped;
+      const ky = Math.sin(ang) * clamped;
+
+      this.elJoyKnob.style.transform = `translate(${kx}px, ${ky}px)`;
+      this.joyMoveX = kx / maxRadius;
+      this.joyMoveZ = ky / maxRadius;
+      this.joySprint = clamped > maxRadius * 0.78;
+      this.elJoyKnob.classList.toggle("sprinting", this.joySprint);
+    };
+
+    const resetStick = () => {
+      this.joyPointerId = null;
+      this.joyMoveX = 0;
+      this.joyMoveZ = 0;
+      this.joySprint = false;
+      this.elJoyKnob.style.transform = "translate(0px, 0px)";
+      this.elJoyKnob.classList.remove("sprinting");
+    };
+
+    this.elJoyZone.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "campus" || this.joyPointerId !== null) return;
+      e.stopPropagation();
+      this.sound.unlock();
+      this.joyPointerId = e.pointerId;
+      this.elJoyZone.setPointerCapture(e.pointerId);
+      const rect = this.elJoyBase.getBoundingClientRect();
+      this.joyCenterX = rect.left + rect.width / 2;
+      this.joyCenterY = rect.top + rect.height / 2;
+      updateStick(e.clientX, e.clientY);
+    });
+
+    this.elJoyZone.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== this.joyPointerId) return;
+      e.stopPropagation();
+      updateStick(e.clientX, e.clientY);
+    });
+
+    this.elJoyZone.addEventListener("pointerup", (e) => {
+      if (e.pointerId === this.joyPointerId) resetStick();
+    });
+    this.elJoyZone.addEventListener("pointercancel", (e) => {
+      if (e.pointerId === this.joyPointerId) resetStick();
+    });
+  }
+
   private bindEvents() {
     window.addEventListener("resize", () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.setSize(w, h);
+      this.composer.setSize(w, h);
     });
 
     window.addEventListener("keydown", (e) => {
@@ -177,29 +237,40 @@ class DevonaGame {
       this.keys.delete(e.code);
     });
 
-    // Mouse drag camera orbit in campus mode
+    // Multi-touch compatible camera orbit on canvas
     const canvas = this.renderer.domElement;
     canvas.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "campus") return;
-      this.draggingCam = true;
+      if (this.mode !== "campus" || this.camPointerId !== null) return;
+      this.camPointerId = e.pointerId;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     });
     window.addEventListener("pointermove", (e) => {
-      if (!this.draggingCam || this.mode !== "campus") return;
+      if (e.pointerId !== this.camPointerId || this.mode !== "campus") return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
-      this.campus.cameraYaw -= dx * 0.006;
+      this.campus.cameraYaw -= dx * 0.0065;
       this.campus.cameraPitch = Math.max(
         0.15,
-        Math.min(0.85, this.campus.cameraPitch + dy * 0.004),
+        Math.min(0.85, this.campus.cameraPitch + dy * 0.0045),
       );
     });
-    window.addEventListener("pointerup", () => {
-      this.draggingCam = false;
-    });
+    const endCamDrag = (e: PointerEvent) => {
+      if (e.pointerId === this.camPointerId) this.camPointerId = null;
+    };
+    window.addEventListener("pointerup", endCamDrag);
+    window.addEventListener("pointercancel", endCamDrag);
+
+    // Touch & Click Interaction buttons
+    const triggerInteract = () => {
+      if (this.dialogueOpen) this.closeDialogue();
+      else if (this.activeInteractable)
+        this.handleInteraction(this.activeInteractable);
+    };
+    this.elTouchInteract.addEventListener("click", triggerInteract);
+    this.elPrompt.addEventListener("click", triggerInteract);
 
     // UI Buttons
     document.getElementById("btn-start-campus")!.addEventListener("click", () => {
@@ -232,7 +303,6 @@ class DevonaGame {
       this.closeDialogue();
     });
 
-    // Combat command buttons
     [0, 1, 2].forEach((idx) => {
       document.getElementById(`cmd-${idx}`)!.addEventListener("click", () => {
         this.combat?.executeMove(idx as 0 | 1 | 2);
@@ -288,8 +358,10 @@ class DevonaGame {
         this.combat = null;
       }
       this.campus.group.visible = true;
-      this.scene.fog = new THREE.FogExp2(0x060914, 0.017);
-      this.scene.background = new THREE.Color(0x060914);
+      this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+      this.scene.background = new THREE.Color(0x38bdf8);
+      this.bloomPass.strength = 0.42;
+      this.bloomPass.threshold = 0.82;
       this.mode = "campus";
 
       this.elTitle.classList.add("hidden");
@@ -326,11 +398,12 @@ class DevonaGame {
       this.combat.onCutIn = (label, color) => this.showCutIn(label, color);
       this.scene.add(this.combat.group);
 
-      this.scene.fog = new THREE.FogExp2(0x11051a, 0.02);
-      this.scene.background = new THREE.Color(0x0c0414);
+      this.scene.fog = new THREE.FogExp2(0x160726, 0.015);
+      this.scene.background = new THREE.Color(0x0c0416);
+      this.bloomPass.strength = 0.78;
+      this.bloomPass.threshold = 0.65;
       this.mode = "combat";
 
-      // Update static combat HUD labels
       document.getElementById("boss-name")!.textContent = ch.bossName;
       document.getElementById("boss-pattern-tag")!.textContent = ch.patternLabel;
       (document.getElementById("hud-hero-portrait") as HTMLImageElement).src =
@@ -388,7 +461,7 @@ class DevonaGame {
         this.openDialogue(
           "assets/art/p4.webp",
           "Nox · Promotion 01",
-          "J'ai surcadencé ton noyau ! Tu commenceras ton prochain combat avec 85% de Jauge de Rupture. Dès qu'elle atteint 100%, déclenche [R] !",
+          "J'ai surcadencé ton noyau ! Tu commenceras ton prochain combat avec 85% de Jauge de Rupture. Dès qu'elle atteint 100%, déclenche RUPTURE !",
         );
       }
     }
@@ -456,11 +529,11 @@ class DevonaGame {
           this.handleInteraction(this.activeInteractable);
       }
     } else if (this.mode === "combat" && this.combat) {
-      if (justPressed(2)) this.combat.executeMove(0); // Square / X
-      if (justPressed(3)) this.combat.executeMove(1); // Triangle / Y
-      if (justPressed(1)) this.combat.executeMove(2); // Circle / B
-      if (justPressed(4) || justPressed(6)) this.combat.triggerGuard(); // L1/L2
-      if (justPressed(5) || justPressed(7)) this.combat.executeRupture(); // R1/R2
+      if (justPressed(2)) this.combat.executeMove(0);
+      if (justPressed(3)) this.combat.executeMove(1);
+      if (justPressed(1)) this.combat.executeMove(2);
+      if (justPressed(4) || justPressed(6)) this.combat.triggerGuard();
+      if (justPressed(5) || justPressed(7)) this.combat.executeRupture();
     }
 
     this.prevPadButtons = pad.buttons.map((b) => b.pressed);
@@ -542,12 +615,11 @@ class DevonaGame {
     const pad = this.pollGamepad();
 
     if (this.mode === "title" || this.mode === "campus") {
-      let moveX = pad.moveX;
-      let moveZ = pad.moveZ;
+      let moveX = pad.moveX + this.joyMoveX;
+      let moveZ = pad.moveZ + this.joyMoveZ;
       let camTurn = pad.camTurn;
 
       if (!this.dialogueOpen && this.mode === "campus") {
-        // Support both AZERTY (ZQSD) and QWERTY (WASD) + Arrows
         if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) moveZ -= 1;
         if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) moveZ += 1;
         if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) moveX -= 1;
@@ -558,6 +630,7 @@ class DevonaGame {
 
       const sprint =
         pad.sprint ||
+        this.joySprint ||
         this.keys.has("ShiftLeft") ||
         this.keys.has("ShiftRight");
 
@@ -569,13 +642,20 @@ class DevonaGame {
         this.mode === "title",
       );
 
-      // Project 3D prompt to screen
       if (
         this.mode === "campus" &&
         this.activeInteractable &&
         !this.dialogueOpen
       ) {
-        const proj = this.activeInteractable.position.clone().project(this.camera);
+        this.elTouchInteract.classList.remove("hidden");
+        this.elTouchInteract.textContent =
+          this.activeInteractable.kind === "portal"
+            ? "⚡ ENTRER FAILLE"
+            : `⚡ ${this.activeInteractable.label.split(" ")[0]}`;
+
+        const proj = this.activeInteractable.position
+          .clone()
+          .project(this.camera);
         if (proj.z < 1) {
           const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
           const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
@@ -590,13 +670,14 @@ class DevonaGame {
         }
       } else {
         this.elPrompt.classList.add("hidden");
+        this.elTouchInteract.classList.add("hidden");
       }
     } else if (this.mode === "combat" && this.combat) {
       this.combat.update(dt, this.elapsed, this.camera);
       this.updateCombatHud();
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   };
 }
 

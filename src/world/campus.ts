@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CAMPUS_TERMINALS, HeroConfig } from "../game/data";
 import { CharacterRig, createCharacterRig } from "./character";
+import { createCampusFloorTextures } from "./textures";
 
 export interface CampusInteractable {
   id: string;
@@ -35,161 +36,242 @@ export class CampusWorld {
   private pillars: { x: number; z: number; r: number }[] = [];
 
   constructor(hero: HeroConfig) {
-    // Ambient & twilight directional lighting
-    const hemi = new THREE.HemisphereLight(0x7cc6ff, 0x151326, 0.95);
+    // Sunlit Mediterranean-futuristic lighting matching b0.webp
+    const hemi = new THREE.HemisphereLight(0xbbe6ff, 0x8c6d53, 1.35);
     this.group.add(hemi);
 
-    const moonDir = new THREE.DirectionalLight(0xd9e8ff, 1.5);
-    moonDir.position.set(16, 28, 14);
-    moonDir.castShadow = true;
-    moonDir.shadow.mapSize.set(1024, 1024);
-    moonDir.shadow.camera.near = 2;
-    moonDir.shadow.camera.far = 80;
+    const sunDir = new THREE.DirectionalLight(0xfff5e4, 2.0);
+    sunDir.position.set(18, 32, 16);
+    sunDir.castShadow = true;
+    sunDir.shadow.mapSize.set(1024, 1024);
+    sunDir.shadow.camera.near = 2;
+    sunDir.shadow.camera.far = 85;
     const d = 28;
-    moonDir.shadow.camera.left = -d;
-    moonDir.shadow.camera.right = d;
-    moonDir.shadow.camera.top = d;
-    moonDir.shadow.camera.bottom = -d;
-    this.group.add(moonDir);
+    sunDir.shadow.camera.left = -d;
+    sunDir.shadow.camera.right = d;
+    sunDir.shadow.camera.top = d;
+    sunDir.shadow.camera.bottom = -d;
+    this.group.add(sunDir);
 
-    const rimLight = new THREE.DirectionalLight(0xff2a6d, 0.85);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.75);
     rimLight.position.set(-18, 12, -24);
     this.group.add(rimLight);
 
-    // Main courtyard floor
+    // Panoramic 3D Horizon Dome using b0.webp
+    const texLoader = new THREE.TextureLoader();
+    const skyTex = texLoader.load("assets/art/b0.webp");
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    skyTex.wrapS = THREE.RepeatWrapping;
+    skyTex.repeat.set(2, 1);
+
+    const panorama = new THREE.Mesh(
+      new THREE.CylinderGeometry(82, 82, 54, 48, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: skyTex,
+        side: THREE.BackSide,
+        fog: false,
+      }),
+    );
+    panorama.position.y = 18;
+    this.group.add(panorama);
+
+    // Bright sky cap overhead
+    const skyCap = new THREE.Mesh(
+      new THREE.CircleGeometry(84, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x3b82f6,
+        side: THREE.DoubleSide,
+        fog: false,
+      }),
+    );
+    skyCap.rotation.x = Math.PI / 2;
+    skyCap.position.y = 44.5;
+    this.group.add(skyCap);
+
+    // High-res Procedural Compass-Rose Travertine Courtyard Floor
+    const floorTex = createCampusFloorTextures();
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x0e1322,
-      roughness: 0.28,
-      metalness: 0.55,
+      map: floorTex.map,
+      bumpMap: floorTex.bumpMap,
+      bumpScale: 0.08,
+      emissive: 0xffffff,
+      emissiveMap: floorTex.emissiveMap,
+      emissiveIntensity: 0.75,
+      roughness: 0.42,
+      metalness: 0.18,
     });
     const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(26, 27, 0.8, 32),
+      new THREE.CylinderGeometry(26.5, 27.5, 1.0, 48),
       floorMat,
     );
-    floor.position.y = -0.4;
+    floor.position.y = -0.5;
     floor.receiveShadow = true;
     this.group.add(floor);
 
-    // Glowing geometric grid & energy conduits on floor
-    const ringRadii = [4.5, 11.5, 19.5, 25.2];
-    ringRadii.forEach((r, idx) => {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(r - 0.08, r + 0.08, 64),
-        new THREE.MeshBasicMaterial({
-          color: idx === 3 ? 0xff2a6d : 0x00f5d4,
-          transparent: true,
-          opacity: idx === 3 ? 0.65 : 0.35,
-          side: THREE.DoubleSide,
-        }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.02;
-      this.group.add(ring);
-    });
-
-    // Radial light strips leading to the portal & terminals
-    for (let i = 0; i < 8; i++) {
-      const ang = (i * Math.PI) / 4;
-      const strip = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.16, 22),
-        new THREE.MeshBasicMaterial({
-          color: i === 4 ? 0xff2a6d : 0x00f5d4,
-          transparent: true,
-          opacity: i === 4 ? 0.6 : 0.22,
-          side: THREE.DoubleSide,
-        }),
-      );
-      strip.rotation.x = -Math.PI / 2;
-      strip.rotation.z = ang;
-      strip.position.set(Math.sin(ang) * 13, 0.025, Math.cos(ang) * 13);
-      this.group.add(strip);
-    }
-
-    // Central Academy Monolith / Crystal Fountain
-    const pedestalMat = new THREE.MeshStandardMaterial({
-      color: 0x161d33,
+    // Low marble balustrade ring around plaza edge
+    const marbleMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
       roughness: 0.35,
-      metalness: 0.6,
+      metalness: 0.12,
     });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.25,
+      metalness: 0.75,
+    });
+    const bannerMat = new THREE.MeshStandardMaterial({
+      color: 0xea580c,
+      emissive: 0x9a3412,
+      emissiveIntensity: 0.25,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+    });
+
+    // Central Academy Armillary / Crystal Spire
     const centerBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.1, 2.6, 0.8, 6),
-      pedestalMat,
+      new THREE.CylinderGeometry(2.1, 2.7, 0.85, 8),
+      marbleMat,
     );
-    centerBase.position.y = 0.4;
+    centerBase.position.y = 0.425;
     centerBase.castShadow = true;
     centerBase.receiveShadow = true;
     this.group.add(centerBase);
     this.pillars.push({ x: 0, z: 0, r: 2.8 });
 
+    const centerTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(2.2, 0.09, 8, 32),
+      goldMat,
+    );
+    centerTrim.rotation.x = Math.PI / 2;
+    centerTrim.position.y = 0.86;
+    this.group.add(centerTrim);
+
     const centerCrystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.15, 0),
+      new THREE.OctahedronGeometry(1.1, 0),
       new THREE.MeshStandardMaterial({
         color: 0x00f5d4,
         emissive: 0x00c2ff,
-        emissiveIntensity: 1.4,
-        roughness: 0.12,
-        metalness: 0.4,
+        emissiveIntensity: 1.6,
+        roughness: 0.1,
+        metalness: 0.35,
       }),
     );
-    centerCrystal.position.y = 2.8;
+    centerCrystal.position.y = 2.85;
     this.group.add(centerCrystal);
     this.terminalCrystals.push(centerCrystal);
 
-    const centerLight = new THREE.PointLight(0x00f5d4, 6, 16);
+    const centerLight = new THREE.PointLight(0x00f5d4, 5, 16);
     centerLight.position.set(0, 3.2, 0);
     this.group.add(centerLight);
 
-    // Monumental Academy Colonnade & Neon Arches
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x12182b,
-      roughness: 0.4,
-      metalness: 0.5,
+    // White Marble Academy Colonnade + Orange Banners + Stylized Trees
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3d2e,
+      roughness: 0.85,
     });
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      roughness: 0.65,
+    });
+    const leafMat2 = new THREE.MeshStandardMaterial({
+      color: 0x16a34a,
+      roughness: 0.7,
+    });
+
     const pillarCount = 12;
     for (let i = 0; i < pillarCount; i++) {
       const ang = (i / pillarCount) * Math.PI * 2;
-      // Leave wide ceremonial opening near the northern portal
-      if (Math.abs(Math.sin(ang)) < 0.25 && Math.cos(ang) < -0.5) continue;
+      // Leave wide ceremonial opening near the northern Rift portal
+      if (Math.abs(Math.sin(ang)) < 0.28 && Math.cos(ang) < -0.5) continue;
       const px = Math.sin(ang) * 23.2;
       const pz = Math.cos(ang) * 23.2;
 
       const col = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 9.5, 1.4),
-        pillarMat,
+        new THREE.BoxGeometry(1.45, 9.2, 1.45),
+        marbleMat,
       );
-      col.position.set(px, 4.75, pz);
-      col.lookAt(0, 4.75, 0);
+      col.position.set(px, 4.6, pz);
+      col.lookAt(0, 4.6, 0);
       col.castShadow = true;
       col.receiveShadow = true;
       this.group.add(col);
-      this.pillars.push({ x: px, z: pz, r: 1.2 });
+      this.pillars.push({ x: px, z: pz, r: 1.3 });
 
-      const neon = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 7.6, 0.16),
-        new THREE.MeshBasicMaterial({
-          color: i % 2 === 0 ? 0x00f5d4 : 0xff2a6d,
-        }),
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(1.85, 0.45, 1.85),
+        goldMat,
       );
-      neon.position.set(
-        Math.sin(ang) * 22.4,
-        4.6,
-        Math.cos(ang) * 22.4,
+      cap.position.set(px, 9.3, pz);
+      cap.lookAt(0, 9.3, 0);
+      this.group.add(cap);
+
+      // Hanging Academy Orange Banner (matching b0.webp)
+      const banner = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.95, 3.8),
+        bannerMat,
       );
-      this.group.add(neon);
+      banner.position.set(
+        Math.sin(ang) * 22.3,
+        6.2,
+        Math.cos(ang) * 22.3,
+      );
+      banner.lookAt(0, 6.2, 0);
+      this.group.add(banner);
+
+      // Stylized Academy trees between alternating pillars
+      if (i % 2 === 0) {
+        const tAng = ang + Math.PI / pillarCount;
+        const tx = Math.sin(tAng) * 18.8;
+        const tz = Math.cos(tAng) * 18.8;
+        if (!(Math.abs(tx) < 5 && tz < -10)) {
+          const planter = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.35, 1.45, 0.55, 8),
+            marbleMat,
+          );
+          planter.position.set(tx, 0.275, tz);
+          this.group.add(planter);
+
+          const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.34, 2.4, 7),
+            trunkMat,
+          );
+          trunk.position.set(tx, 1.5, tz);
+          trunk.castShadow = true;
+          this.group.add(trunk);
+
+          const c1 = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(1.65, 1),
+            leafMat,
+          );
+          c1.position.set(tx, 3.2, tz);
+          c1.castShadow = true;
+          this.group.add(c1);
+
+          const c2 = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(1.2, 1),
+            leafMat2,
+          );
+          c2.position.set(tx + 0.7, 3.6, tz - 0.5);
+          this.group.add(c2);
+          this.pillars.push({ x: tx, z: tz, r: 1.55 });
+        }
+      }
     }
 
-    // Floating holographic rings in the night sky
-    for (let i = 0; i < 3; i++) {
+    // Giant Celestial Academy Rings floating in the sky (matching b0.webp)
+    for (let i = 0; i < 2; i++) {
       const sRing = new THREE.Mesh(
-        new THREE.TorusGeometry(13 + i * 6.5, 0.08, 8, 64),
-        new THREE.MeshBasicMaterial({
-          color: i === 1 ? 0xff2a6d : 0x00f5d4,
-          transparent: true,
-          opacity: 0.32 - i * 0.06,
+        new THREE.TorusGeometry(20 + i * 9, 0.25, 10, 64),
+        new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          emissive: i === 0 ? 0x38bdf8 : 0xf59e0b,
+          emissiveIntensity: 0.7,
+          roughness: 0.25,
+          metalness: 0.6,
         }),
       );
-      sRing.position.y = 14 + i * 3.5;
-      sRing.rotation.x = Math.PI / 2 + (i - 1) * 0.12;
+      sRing.position.y = 18 + i * 4.5;
+      sRing.rotation.x = Math.PI / 2 + (i === 0 ? 0.22 : -0.16);
       this.group.add(sRing);
       this.skyRings.push(sRing);
     }
@@ -198,22 +280,22 @@ export class CampusWorld {
     CAMPUS_TERMINALS.forEach((t, idx) => {
       const base = new THREE.Mesh(
         new THREE.CylinderGeometry(0.85, 1.05, 1.15, 6),
-        pedestalMat,
+        marbleMat,
       );
       base.position.set(t.x, 0.575, t.z);
       base.castShadow = true;
       base.receiveShadow = true;
       this.group.add(base);
-      this.pillars.push({ x: t.x, z: t.z, r: 1.2 });
+      this.pillars.push({ x: t.x, z: t.z, r: 1.25 });
 
       const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.5, 0),
+        new THREE.OctahedronGeometry(0.54, 0),
         new THREE.MeshStandardMaterial({
           color: t.color,
           emissive: t.color,
-          emissiveIntensity: 1.6,
-          roughness: 0.15,
-          metalness: 0.4,
+          emissiveIntensity: 2.0,
+          roughness: 0.12,
+          metalness: 0.3,
         }),
       );
       crystal.position.set(t.x, 2.05, t.z);
@@ -221,19 +303,19 @@ export class CampusWorld {
       this.terminalCrystals.push(crystal);
 
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.42, 4.5, 12, 1, true),
+        new THREE.CylinderGeometry(0.2, 0.45, 5.2, 12, 1, true),
         new THREE.MeshBasicMaterial({
           color: t.color,
           transparent: true,
-          opacity: 0.18,
+          opacity: 0.24,
           side: THREE.DoubleSide,
         }),
       );
-      beam.position.set(t.x, 2.4, t.z);
+      beam.position.set(t.x, 2.6, t.z);
       this.group.add(beam);
       this.terminalBeams.push(beam);
 
-      const tLight = new THREE.PointLight(t.color, 3.5, 9);
+      const tLight = new THREE.PointLight(t.color, 4.5, 10);
       tLight.position.set(t.x, 2.2, t.z);
       this.group.add(tLight);
 
@@ -242,15 +324,15 @@ export class CampusWorld {
         kind: "terminal",
         label: t.name,
         sublabel: "Calibrer la stratégie (+20% ATQ)",
-        position: new THREE.Vector3(t.x, 2.5, t.z),
-        radius: 3.2,
+        position: new THREE.Vector3(t.x, 2.6, t.z),
+        radius: 3.4,
         terminalIndex: idx,
         accentHex: t.colorHex,
       });
     });
 
     // NPCs: Professeure Strategia & Nox
-    const strategia = createCharacterRig(0x00f5d4, 0x1c2541, true);
+    const strategia = createCharacterRig(0x00f5d4, 0x1e3a5f, true);
     strategia.root.position.set(-4.5, 0, -4.5);
     strategia.root.rotation.y = 0.55;
     this.group.add(strategia.root);
@@ -259,14 +341,14 @@ export class CampusWorld {
       id: "npc-strategia",
       kind: "npc",
       label: "Professeure Strategia",
-      sublabel: "Parler · Briefing tactique & soin",
+      sublabel: "Parler · Briefing tactique",
       position: new THREE.Vector3(-4.5, 2.3, -4.5),
-      radius: 3.0,
+      radius: 3.2,
       npcId: "strategia",
       accentHex: "#00f5d4",
     });
 
-    const nox = createCharacterRig(0xffb703, 0x24192e, true);
+    const nox = createCharacterRig(0xffb703, 0x2a1b3d, true);
     nox.root.position.set(5.2, 0, -5.0);
     nox.root.rotation.y = -0.6;
     this.group.add(nox.root);
@@ -277,23 +359,23 @@ export class CampusWorld {
       label: "Nox · Promotion 01",
       sublabel: "Parler · Charge de Rupture +50%",
       position: new THREE.Vector3(5.2, 2.3, -5.0),
-      radius: 3.0,
+      radius: 3.2,
       npcId: "nox",
       accentHex: "#ffb703",
     });
 
-    // Northern Rift Portal ("LA FAILLE")
+    // Northern Rift Portal ("LA FAILLE") tearing open the sunlit Academy
     const portalPos = new THREE.Vector3(0, 3.2, -18.5);
     const portalMat = new THREE.MeshStandardMaterial({
       color: 0xff2a6d,
       emissive: 0xff1e56,
-      emissiveIntensity: 2.2,
-      roughness: 0.2,
+      emissiveIntensity: 2.6,
+      roughness: 0.15,
       metalness: 0.7,
     });
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(2.8 - i * 0.55, 0.12 - i * 0.02, 12, 40),
+        new THREE.TorusGeometry(2.9 - i * 0.58, 0.14 - i * 0.02, 12, 40),
         portalMat,
       );
       ring.position.copy(portalPos);
@@ -302,19 +384,19 @@ export class CampusWorld {
     }
 
     const vortexCore = new THREE.Mesh(
-      new THREE.CircleGeometry(2.15, 32),
+      new THREE.CircleGeometry(2.25, 32),
       new THREE.MeshBasicMaterial({
-        color: 0x450920,
+        color: 0x2d0626,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
         side: THREE.DoubleSide,
       }),
     );
     vortexCore.position.copy(portalPos);
     this.group.add(vortexCore);
 
-    this.portalLight = new THREE.PointLight(0xff2a6d, 12, 22);
-    this.portalLight.position.set(0, 3.5, -17.2);
+    this.portalLight = new THREE.PointLight(0xff2a6d, 14, 24);
+    this.portalLight.position.set(0, 3.5, -17.0);
     this.group.add(this.portalLight);
 
     this.interactables.push({
@@ -323,23 +405,23 @@ export class CampusWorld {
       label: "ENTRER DANS LA FAILLE",
       sublabel: "Lancer le combat 3D contre le Boss",
       position: new THREE.Vector3(0, 3.4, -18.0),
-      radius: 4.5,
+      radius: 4.8,
       accentHex: "#ff2a6d",
     });
 
-    // Atmospheric data-ember / cherry-blossom particles
-    const count = 260;
+    // Floating sunlit pollen / cyan data-mote particles
+    const count = 240;
     const posArr = new Float32Array(count * 3);
     const colArr = new Float32Array(count * 3);
     const c1 = new THREE.Color(0x00f5d4);
-    const c2 = new THREE.Color(0xff2a6d);
+    const c2 = new THREE.Color(0xfef08a);
     for (let i = 0; i < count; i++) {
-      const rad = 3 + Math.random() * 26;
+      const rad = 3 + Math.random() * 25;
       const a = Math.random() * Math.PI * 2;
       posArr[i * 3] = Math.cos(a) * rad;
-      posArr[i * 3 + 1] = 0.4 + Math.random() * 14;
+      posArr[i * 3 + 1] = 0.5 + Math.random() * 14;
       posArr[i * 3 + 2] = Math.sin(a) * rad;
-      const col = Math.random() > 0.35 ? c1 : c2;
+      const col = Math.random() > 0.45 ? c1 : c2;
       colArr[i * 3] = col.r;
       colArr[i * 3 + 1] = col.g;
       colArr[i * 3 + 2] = col.b;
@@ -350,7 +432,7 @@ export class CampusWorld {
     this.particles = new THREE.Points(
       pGeo,
       new THREE.PointsMaterial({
-        size: 0.18,
+        size: 0.2,
         vertexColors: true,
         transparent: true,
         opacity: 0.85,
@@ -364,7 +446,7 @@ export class CampusWorld {
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);
 
-    this.heroLight = new THREE.PointLight(hero.accentColor, 3.2, 8);
+    this.heroLight = new THREE.PointLight(hero.accentColor, 3.5, 9);
     this.group.add(this.heroLight);
   }
 
@@ -381,8 +463,8 @@ export class CampusWorld {
     this.activatedTerminals.add(index);
     const beam = this.terminalBeams[index];
     if (beam) {
-      (beam.material as THREE.MeshBasicMaterial).opacity = 0.5;
-      beam.scale.set(1.35, 1.5, 1.35);
+      (beam.material as THREE.MeshBasicMaterial).opacity = 0.55;
+      beam.scale.set(1.4, 1.5, 1.4);
     }
   }
 
@@ -398,21 +480,20 @@ export class CampusWorld {
     camera: THREE.PerspectiveCamera,
     isTitleMode: boolean,
   ): CampusInteractable | null {
-    // Animate environment
     this.terminalCrystals.forEach((c, idx) => {
-      c.rotation.y = time * (idx === 0 ? 0.6 : 1.4) + idx;
-      c.position.y = (idx === 0 ? 2.8 : 2.05) + Math.sin(time * 2.3 + idx) * 0.16;
+      c.rotation.y = time * (idx === 0 ? 0.6 : 1.5) + idx;
+      c.position.y = (idx === 0 ? 2.85 : 2.05) + Math.sin(time * 2.3 + idx) * 0.16;
     });
 
     this.portalRings.forEach((r, idx) => {
-      r.rotation.z = time * (idx % 2 === 0 ? 1.1 : -1.5);
+      r.rotation.z = time * (idx % 2 === 0 ? 1.2 : -1.6);
       r.rotation.x = Math.sin(time * 0.9 + idx) * 0.25;
       r.rotation.y = Math.cos(time * 0.8 + idx) * 0.22;
     });
-    this.portalLight.intensity = 10 + Math.sin(time * 4.5) * 3;
+    this.portalLight.intensity = 12 + Math.sin(time * 4.5) * 3.5;
 
     this.skyRings.forEach((r, idx) => {
-      r.rotation.z = time * (idx % 2 === 0 ? 0.12 : -0.09);
+      r.rotation.z = time * (idx % 2 === 0 ? 0.09 : -0.07);
     });
 
     const pAttr = this.particles.geometry.getAttribute(
@@ -420,7 +501,7 @@ export class CampusWorld {
     ) as THREE.BufferAttribute;
     for (let i = 0; i < pAttr.count; i++) {
       let y = pAttr.getY(i) + dt * 0.45;
-      if (y > 14.5) y = 0.3;
+      if (y > 14.5) y = 0.4;
       pAttr.setY(i, y);
     }
     pAttr.needsUpdate = true;
@@ -430,33 +511,26 @@ export class CampusWorld {
     });
 
     if (isTitleMode) {
-      // Sweeping PS5-style title camera around the hero & courtyard
-      const angle = time * 0.18;
+      const angle = time * 0.16;
       camera.position.set(
-        Math.sin(angle) * 14,
-        5.5 + Math.sin(time * 0.3) * 0.8,
-        Math.cos(angle) * 14 + 3,
+        Math.sin(angle) * 14.5,
+        5.8 + Math.sin(time * 0.3) * 0.7,
+        Math.cos(angle) * 14.5 + 3,
       );
-      camera.lookAt(0, 2.2, -4);
+      camera.lookAt(0, 2.3, -4);
       this.player.updateAnim(dt, time, 0);
-      this.heroLight.position.set(
-        this.playerPos.x,
-        2.0,
-        this.playerPos.z,
-      );
+      this.heroLight.position.set(this.playerPos.x, 2.0, this.playerPos.z);
       return null;
     }
 
-    // Camera yaw turn
     this.cameraYaw -= input.camTurn * dt * 2.2;
 
-    // Movement relative to camera yaw
     const mag = Math.hypot(input.moveX, input.moveZ);
     let speed = 0;
     if (mag > 0.05) {
       const nx = input.moveX / Math.max(1, mag);
       const nz = input.moveZ / Math.max(1, mag);
-      const maxSpeed = input.sprint ? 11.2 : 6.8;
+      const maxSpeed = input.sprint ? 11.4 : 7.0;
       speed = maxSpeed * Math.min(1, mag);
 
       const sin = Math.sin(this.cameraYaw);
@@ -467,9 +541,8 @@ export class CampusWorld {
       const nextX = this.playerPos.x + wx * speed * dt;
       const nextZ = this.playerPos.z + wz * speed * dt;
 
-      // Courtyard circular boundary
       const dist = Math.hypot(nextX, nextZ);
-      if (dist < 22.8) {
+      if (dist < 23.0) {
         let blocked = false;
         for (const p of this.pillars) {
           if (Math.hypot(nextX - p.x, nextZ - p.z) < p.r) {
@@ -483,7 +556,6 @@ export class CampusWorld {
         }
       }
 
-      // Smoothly rotate character toward movement direction
       const targetYaw = Math.atan2(wx, wz);
       let diff = targetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -496,22 +568,17 @@ export class CampusWorld {
     this.player.updateAnim(dt, time, speed);
     this.heroLight.position.set(this.playerPos.x, 2.2, this.playerPos.z);
 
-    // Smooth 3rd-person orbit camera
     const camDist = 7.4;
     const desiredCamPos = new THREE.Vector3(
-      this.playerPos.x + Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
+      this.playerPos.x +
+        Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
       this.playerPos.y + 2.1 + Math.sin(this.cameraPitch) * camDist,
-      this.playerPos.z + Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
+      this.playerPos.z +
+        Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
     );
     camera.position.lerp(desiredCamPos, Math.min(1, dt * 8));
-    const lookTarget = new THREE.Vector3(
-      this.playerPos.x,
-      this.playerPos.y + 1.6,
-      this.playerPos.z,
-    );
-    camera.lookAt(lookTarget);
+    camera.lookAt(this.playerPos.x, this.playerPos.y + 1.6, this.playerPos.z);
 
-    // Detect closest interactable
     let closest: CampusInteractable | null = null;
     let bestDist = Infinity;
     for (const item of this.interactables) {
