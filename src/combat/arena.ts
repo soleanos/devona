@@ -212,10 +212,7 @@ export class CombatArena {
     }
 
     // Hero Rig
-    this.hero = createCharacterRig(
-      heroConfig.accentColor,
-      heroConfig.secondaryColor,
-    );
+    this.hero = createCharacterRig(heroConfig.preset);
     this.hero.root.position.copy(this.heroBasePos);
     this.hero.root.rotation.y = Math.atan2(
       this.bossBasePos.x - this.heroBasePos.x,

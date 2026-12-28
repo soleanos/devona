@@ -18,8 +18,11 @@ export const WEEKDAYS = [
   "DIMANCHE",
 ] as const;
 
+export type CharacterPresetId = "kai" | "soren" | "mina" | "strategia" | "nox";
+
 export interface HeroConfig {
   id: number;
+  preset: CharacterPresetId;
   name: string;
   role: string;
   hp: number;
@@ -92,13 +95,14 @@ export const SIMPLE_MOVES: SimpleMove[] = [
 export const HEROES: HeroConfig[] = [
   {
     id: 0,
+    preset: "kai",
     name: "Kaï",
     role: "Attaquant",
     hp: 120,
     perk: "Attaques plus puissantes",
     accentColor: 0x00f5d4,
     accentHex: "#00f5d4",
-    secondaryColor: 0x16243d,
+    secondaryColor: 0x1d2c54,
     portrait: "assets/art/p0.webp",
     bonusDmg: 14,
     damageReduce: 0,
@@ -106,13 +110,14 @@ export const HEROES: HeroConfig[] = [
   },
   {
     id: 1,
+    preset: "soren",
     name: "Soren",
     role: "Défenseur",
     hp: 155,
     perk: "Encaisse mieux les coups",
-    accentColor: 0xffb703,
-    accentHex: "#ffb703",
-    secondaryColor: 0x262135,
+    accentColor: 0x38bdf8,
+    accentHex: "#38bdf8",
+    secondaryColor: 0x1b243b,
     portrait: "assets/art/p1.webp",
     bonusDmg: 4,
     damageReduce: 6,
@@ -120,13 +125,14 @@ export const HEROES: HeroConfig[] = [
   },
   {
     id: 2,
+    preset: "mina",
     name: "Mina",
     role: "Soigneuse",
     hp: 135,
     perk: "Se soigne sur les Faiblesses",
-    accentColor: 0xff3b7f,
-    accentHex: "#ff3b7f",
-    secondaryColor: 0x2a1833,
+    accentColor: 0xff6b9d,
+    accentHex: "#ff6b9d",
+    secondaryColor: 0xf5f2ea,
     portrait: "assets/art/p2.webp",
     bonusDmg: 6,
     damageReduce: 2,

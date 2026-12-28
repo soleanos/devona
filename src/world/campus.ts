@@ -125,7 +125,7 @@ export class CampusWorld {
     this.group.add(this.particles);
 
     // Player character
-    this.player = createCharacterRig(hero.accentColor, hero.secondaryColor);
+    this.player = createCharacterRig(hero.preset);
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);
@@ -446,7 +446,7 @@ export class CampusWorld {
     });
 
     // Professeure Strategia standing at the front
-    const strategia = createCharacterRig(0x00f5d4, 0x1e3a5f, true);
+    const strategia = createCharacterRig("strategia", true);
     strategia.root.position.set(0, 0, -7.8);
     strategia.root.rotation.y = 0;
     g.add(strategia.root);
@@ -578,7 +578,7 @@ export class CampusWorld {
     this.animatedSpinners.push(holoMap);
 
     // Nox waiting by the café table
-    const nox = createCharacterRig(0xffb703, 0x2a1b3d, true);
+    const nox = createCharacterRig("nox", true);
     nox.root.position.set(-2.6, 0, -4.4);
     nox.root.rotation.y = 0.45;
     g.add(nox.root);
@@ -685,7 +685,7 @@ export class CampusWorld {
 
   public setHero(hero: HeroConfig) {
     this.group.remove(this.player.root);
-    this.player = createCharacterRig(hero.accentColor, hero.secondaryColor);
+    this.player = createCharacterRig(hero.preset);
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);
@@ -728,17 +728,22 @@ export class CampusWorld {
     pAttr.needsUpdate = true;
 
     if (isTitleMode) {
-      const angle = time * 0.16;
-      camera.position.set(
-        Math.sin(angle) * 14.5,
-        5.8 + Math.sin(time * 0.3) * 0.7,
-        Math.cos(angle) * 14.5 + 3,
-      );
-      camera.lookAt(0, 2.3, -4);
+      // Showcase the selected 3D anime character heroically on the right side of the Title Screen
+      this.player.root.position.set(0, 0, 8.5);
+      this.player.root.rotation.y = -0.22 + Math.sin(time * 0.5) * 0.22;
       this.player.updateAnim(dt, time, 0);
-      this.heroLight.position.set(this.playerPos.x, 2.0, this.playerPos.z);
+      camera.position.set(
+        -1.2 + Math.sin(time * 0.35) * 0.2,
+        1.48 + Math.cos(time * 0.4) * 0.04,
+        11.15,
+      );
+      camera.lookAt(-0.72, 1.15, 8.5);
+      this.heroLight.color.setHex(0xfff1e0);
+      this.heroLight.intensity = 2.2;
+      this.heroLight.position.set(-0.6, 2.2, 10.6);
       return null;
     }
+    this.heroLight.intensity = 3.2;
 
     this.cameraYaw -= input.camTurn * dt * 2.2;
 

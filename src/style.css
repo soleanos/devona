@@ -144,9 +144,9 @@ body {
   overflow-y: auto;
   background: linear-gradient(
     95deg,
-    rgba(6, 9, 20, 0.92) 0%,
-    rgba(6, 9, 20, 0.74) 55%,
-    rgba(6, 9, 20, 0.22) 100%
+    rgba(6, 9, 20, 0.88) 0%,
+    rgba(6, 9, 20, 0.52) 48%,
+    rgba(6, 9, 20, 0.0) 76%
   );
 }
 
