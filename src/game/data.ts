@@ -1,3 +1,23 @@
+export type ZoneId = "plaza" | "school" | "hideout";
+
+export type TimeSlot = 0 | 1 | 2; // 0 = MATIN, 1 = APRÈS-MIDI, 2 = SOIR
+
+export const TIME_SLOTS = [
+  { label: "MATIN", icon: "☀️", skyTint: 0x38bdf8, lightIntensity: 2.0 },
+  { label: "APRÈS-MIDI", icon: "🌤️", skyTint: 0xfb923c, lightIntensity: 1.75 },
+  { label: "SOIR", icon: "🌆", skyTint: 0x4c1d95, lightIntensity: 1.15 },
+] as const;
+
+export const WEEKDAYS = [
+  "LUNDI",
+  "MARDI",
+  "MERCREDI",
+  "JEUDI",
+  "VENDREDI",
+  "SAMEDI",
+  "DIMANCHE",
+] as const;
+
 export interface HeroConfig {
   id: number;
   name: string;
@@ -13,43 +33,69 @@ export interface HeroConfig {
   healOnWeak: number;
 }
 
-export interface StrategyMove {
-  id: number;
+export interface SimpleMove {
+  id: 0 | 1 | 2;
   name: string;
-  tag: string;
-  counterForm: string;
-  hint: string;
+  icon: string;
+  counterLabel: string;
   color: number;
   colorHex: string;
   keyLabel: string;
-  padLabel: string;
 }
 
 export interface BossChapter {
   id: number;
-  title: string;
-  subtitle: string;
+  palaceName: string;
   bossName: string;
   bossMaxHp: number;
-  patternLabel: string;
+  deadlineDays: number;
   forms: {
     name: string;
-    cue: string;
+    shortCue: string;
     color: number;
     colorHex: string;
     elevation: number;
   }[];
-  moves: StrategyMove[];
   victoryLine: string;
 }
+
+export const SIMPLE_MOVES: SimpleMove[] = [
+  {
+    id: 0,
+    name: "ÉPÉE",
+    icon: "🗡️",
+    counterLabel: "Au sol",
+    color: 0x00f5d4,
+    colorHex: "#00f5d4",
+    keyLabel: "1",
+  },
+  {
+    id: 1,
+    name: "ARC",
+    icon: "🏹",
+    counterLabel: "En vol",
+    color: 0xffc300,
+    colorHex: "#ffc300",
+    keyLabel: "2",
+  },
+  {
+    id: 2,
+    name: "CHOC",
+    icon: "💥",
+    counterLabel: "Bouclier",
+    color: 0xff2a6d,
+    colorHex: "#ff2a6d",
+    keyLabel: "3",
+  },
+];
 
 export const HEROES: HeroConfig[] = [
   {
     id: 0,
     name: "Kaï",
-    role: "Duelliste",
+    role: "Attaquant",
     hp: 120,
-    perk: "+14 dégâts sur chaque Faille exploitée",
+    perk: "Attaques plus puissantes",
     accentColor: 0x00f5d4,
     accentHex: "#00f5d4",
     secondaryColor: 0x16243d,
@@ -61,9 +107,9 @@ export const HEROES: HeroConfig[] = [
   {
     id: 1,
     name: "Soren",
-    role: "Architecte",
+    role: "Défenseur",
     hp: 155,
-    perk: "Bouclier cinétique : -6 dégâts sur chaque riposte",
+    perk: "Encaisse mieux les coups",
     accentColor: 0xffb703,
     accentHex: "#ffb703",
     secondaryColor: 0x262135,
@@ -75,201 +121,82 @@ export const HEROES: HeroConfig[] = [
   {
     id: 2,
     name: "Mina",
-    role: "Gardienne",
+    role: "Soigneuse",
     hp: 135,
-    perk: "Régénère +12 PV à chaque Faille exploitée",
+    perk: "Se soigne sur les Faiblesses",
     accentColor: 0xff3b7f,
     accentHex: "#ff3b7f",
     secondaryColor: 0x2a1833,
     portrait: "assets/art/p2.webp",
     bonusDmg: 6,
     damageReduce: 2,
-    healOnWeak: 12,
+    healOnWeak: 14,
   },
 ];
 
 export const CHAPTERS: BossChapter[] = [
   {
     id: 0,
-    title: "CHAPITRE I · L'HYDRE POLYMORPHE",
-    subtitle: "Pattern Strategy — Change d'arme en temps réel selon la posture 3D du boss",
+    palaceName: "DONJON 1 · PALAIS DE L'HYDRE",
     bossName: "HYDRE POLYMORPHE",
-    bossMaxHp: 260,
-    patternLabel: "STRATEGY",
+    bossMaxHp: 240,
+    deadlineDays: 5,
     forms: [
       {
-        name: "POSTURE AU SOL",
-        cue: "L'Hydre rase l'arène — Tranchez à la LAME !",
+        name: "AU SOL",
+        shortCue: "Utilise 🗡️ ÉPÉE !",
         color: 0x00f5d4,
         colorHex: "#00f5d4",
         elevation: 0,
       },
       {
-        name: "POSTURE EN VOL",
-        cue: "L'Hydre lévite dans les airs — Abattez-la à l'ARC !",
+        name: "EN VOL",
+        shortCue: "Utilise 🏹 ARC !",
         color: 0xffc300,
         colorHex: "#ffc300",
         elevation: 3.4,
       },
       {
-        name: "POSTURE BLINDÉE",
-        cue: "Carapace activée — Brisez-la par IMPULSION !",
+        name: "BOUCLIER",
+        shortCue: "Utilise 💥 CHOC !",
         color: 0xff2a6d,
         colorHex: "#ff2a6d",
         elevation: 1.2,
       },
     ],
-    moves: [
-      {
-        id: 0,
-        name: "LAME",
-        tag: "Stratégie CàC",
-        counterForm: "Au sol",
-        hint: "Dash éclair et taille plasma contre les cibles au sol.",
-        color: 0x00f5d4,
-        colorHex: "#00f5d4",
-        keyLabel: "1",
-        padLabel: "□",
-      },
-      {
-        id: 1,
-        name: "ARC",
-        tag: "Stratégie Distance",
-        counterForm: "En vol",
-        hint: "Salve de flèches photoniques contre les cibles en vol.",
-        color: 0xffc300,
-        colorHex: "#ffc300",
-        keyLabel: "2",
-        padLabel: "△",
-      },
-      {
-        id: 2,
-        name: "IMPULSION",
-        tag: "Stratégie Brise-Garde",
-        counterForm: "Blindage",
-        hint: "Onde de choc sismique qui pulvérise les boucliers.",
-        color: 0xff2a6d,
-        colorHex: "#ff2a6d",
-        keyLabel: "3",
-        padLabel: "○",
-      },
-    ],
     victoryLine:
-      "L'Hydre Polymorphe se volatilise en éclats de données ! La Faille du Néant s'ouvre désormais au nord du campus.",
+      "Palais sécurisé ! L'Hydre est vaincue. Un nouveau Donjon s'ouvre sur le planning !",
   },
   {
     id: 1,
-    title: "CHAPITRE II · L'HYDRE DU NÉANT",
-    subtitle: "Architecture Hexagonale — Branche le bon adaptateur selon le port actif du boss",
+    palaceName: "DONJON 2 · PALAIS DU NÉANT",
     bossName: "HYDRE DU NÉANT",
-    bossMaxHp: 340,
-    patternLabel: "HEXAGONE",
+    bossMaxHp: 320,
+    deadlineDays: 6,
     forms: [
       {
-        name: "PORT MÉMOIRE ACTIF",
-        cue: "Disque & réseau coupés — Injectez l'adaptateur MÉMOIRE !",
+        name: "AU SOL",
+        shortCue: "Utilise 🗡️ ÉPÉE !",
         color: 0x00f5d4,
         colorHex: "#00f5d4",
-        elevation: 0.4,
+        elevation: 0.2,
       },
       {
-        name: "PORT FICHIER ACTIF",
-        cue: "Cache purgé — Synchronisez l'adaptateur FICHIER !",
+        name: "EN VOL",
+        shortCue: "Utilise 🏹 ARC !",
         color: 0xffc300,
         colorHex: "#ffc300",
-        elevation: 3.1,
+        elevation: 3.3,
       },
       {
-        name: "PORT SQL ACTIF",
-        cue: "Archive verrouillée — Connectez l'adaptateur SQL !",
-        color: 0xb5179e,
-        colorHex: "#ff4dff",
-        elevation: 1.6,
-      },
-    ],
-    moves: [
-      {
-        id: 0,
-        name: "MÉMOIRE",
-        tag: "Adaptateur RAM",
-        counterForm: "Cache actif",
-        hint: "Injection ultra-rapide en mémoire vive.",
-        color: 0x00f5d4,
-        colorHex: "#00f5d4",
-        keyLabel: "1",
-        padLabel: "□",
-      },
-      {
-        id: 1,
-        name: "FICHIER",
-        tag: "Adaptateur Disque",
-        counterForm: "Disque actif",
-        hint: "Flux de sauvegarde persistant sur le noyau.",
-        color: 0xffc300,
-        colorHex: "#ffc300",
-        keyLabel: "2",
-        padLabel: "△",
-      },
-      {
-        id: 2,
-        name: "SQL",
-        tag: "Adaptateur Base",
-        counterForm: "Base active",
-        hint: "Requête transactionnelle à haute puissance.",
+        name: "BOUCLIER",
+        shortCue: "Utilise 💥 CHOC !",
         color: 0xd946ef,
         colorHex: "#ff4dff",
-        keyLabel: "3",
-        padLabel: "○",
+        elevation: 1.5,
       },
     ],
     victoryLine:
-      "Le noyau de l'Académie est stabilisé ! Une signature inconnue apparaît : « Promotion 00 — Accès autorisé ».",
-  },
-];
-
-export interface TerminalSpec {
-  id: number;
-  name: string;
-  subtitle: string;
-  color: number;
-  colorHex: string;
-  x: number;
-  z: number;
-  message: string;
-}
-
-export const CAMPUS_TERMINALS: TerminalSpec[] = [
-  {
-    id: 0,
-    name: "MODULE LAME / MÉMOIRE",
-    subtitle: "Terminal Tactique 01",
-    color: 0x00f5d4,
-    colorHex: "#00f5d4",
-    x: -11.5,
-    z: 4.5,
-    message:
-      "Module calibré (+20% dégâts). Utilise LAME / MÉMOIRE quand le boss passe en aura CYAN (au sol).",
-  },
-  {
-    id: 1,
-    name: "MODULE ARC / FICHIER",
-    subtitle: "Terminal Tactique 02",
-    color: 0xffc300,
-    colorHex: "#ffc300",
-    x: 11.5,
-    z: 4.5,
-    message:
-      "Module calibré (+20% dégâts). Utilise ARC / FICHIER quand le boss s'élève en aura OR.",
-  },
-  {
-    id: 2,
-    name: "MODULE IMPULSION / SQL",
-    subtitle: "Terminal Tactique 03",
-    color: 0xff2a6d,
-    colorHex: "#ff2a6d",
-    x: 0,
-    z: 14,
-    message:
-      "Module calibré (+20% dégâts). Utilise IMPULSION / SQL quand le boss active sa carapace MAGENTA.",
+      "Incroyable ! Tu as purifié le Palais du Néant et sauvé l'Académie Devona !",
   },
 ];

@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <title>DEVONA 3D • Les failles de l'Académie</title>
+    <title>DEVONA 3D • JRPG Académie</title>
     <link rel="icon" href="assets/art/p0.webp" />
   </head>
   <body>
@@ -14,11 +14,20 @@
     <div id="transition-flash" aria-hidden="true"></div>
     <div id="floating-layer" aria-hidden="true"></div>
 
-    <!-- Persona 5 / FF7 Rupture Cut-In -->
+    <!-- Persona 5 Calendar Transition Overlay -->
+    <div id="time-transition" class="hidden" aria-hidden="true">
+      <div class="time-flip-card">
+        <div class="time-flip-date" id="flip-date">12 AVR · LUNDI</div>
+        <div class="time-flip-slot" id="flip-slot">🌤️ APRÈS-MIDI</div>
+        <div class="time-flip-bonus" id="flip-bonus">+8 ATQ !</div>
+      </div>
+    </div>
+
+    <!-- Persona 5 Ultime Cut-In -->
     <div id="cutin-overlay" class="hidden" aria-hidden="true">
       <div class="cutin-band">
         <img id="cutin-portrait" src="assets/art/p0.webp" alt="" />
-        <div class="cutin-text" id="cutin-label">RUPTURE TOTALE !</div>
+        <div class="cutin-text" id="cutin-label">ATTAQUE ULTIME !</div>
       </div>
     </div>
 
@@ -26,10 +35,12 @@
     <div id="top-bar">
       <div class="brand-chip">DEVONA <span>3D</span></div>
       <div class="top-actions">
-        <span id="gamepad-badge" class="pill hidden">MANETTE</span>
+        <button id="btn-map" class="pill-btn accent-pill hidden" type="button">
+          🗺️ CARTE
+        </button>
         <button id="btn-sound" class="pill-btn" type="button">SON : ON</button>
         <button id="btn-back-campus" class="pill-btn hidden" type="button">
-          ← CAMPUS
+          ← QUITTER
         </button>
       </div>
     </div>
@@ -37,43 +48,42 @@
     <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
     <section id="title-screen" class="overlay-screen">
       <div class="title-panel">
-        <div class="title-kicker">JRPG 3D · PROMOTION 01 · WEBGL</div>
+        <div class="title-kicker">JRPG 3D · PLANNING &amp; DONJONS</div>
         <h1 class="title-logo">DEVONA</h1>
         <p class="title-sub">
-          LES FAILLES DE L'ACADÉMIE — Exploration 3D &amp; Combats Cinématiques
+          Vis ta vie à l'Académie (École, Place, Repaire), gère ton planning et
+          infiltre les Donjons 3D !
         </p>
 
         <div class="hero-selector" id="hero-selector"></div>
 
         <div class="title-cta-row">
           <button id="btn-start-campus" class="cta-primary" type="button">
-            EXPLORER L'ACADÉMIE 3D →
+            JOUER (CAMPUS &amp; PLANNING) →
           </button>
           <button id="btn-start-boss" class="cta-secondary" type="button">
-            COMBAT BOSS DIRECT
+            🔥 DONJON DIRECT
           </button>
-        </div>
-
-        <div class="controls-legend">
-          <span><b>Mobile</b> Joystick 360° + Glisser Caméra</span>
-          <span><b>PC</b> ZQSD / Flèches + Shift + E</span>
-          <span><b>Combat</b> 1 · 2 · 3 · R ou Tactile</span>
-          <span><b>Manette</b> PS5 / Xbox</span>
         </div>
       </div>
     </section>
 
-    <!-- EXPLORATION HUD -->
+    <!-- EXPLORATION & PERSONA 5 PLANNING HUD -->
     <section id="campus-hud" class="hidden">
-      <div class="objective-card">
-        <div class="obj-kicker" id="obj-chapter">CHAPITRE I · ACADÉMIE</div>
-        <div class="obj-title" id="obj-text">
-          Calibre les terminaux 3D puis entre dans la Faille au Nord
+      <!-- Persona 5 Royal Calendar Widget -->
+      <div class="calendar-card">
+        <div class="cal-top">
+          <div class="cal-date" id="cal-date">12 AVR · LUN</div>
+          <div class="cal-slot" id="cal-slot">☀️ MATIN</div>
         </div>
-        <div class="obj-chips">
-          <span class="mod-chip" id="mod-chip-0">LAME</span>
-          <span class="mod-chip" id="mod-chip-1">ARC</span>
-          <span class="mod-chip" id="mod-chip-2">IMPULSION</span>
+        <div class="cal-zone-row">
+          <strong id="cal-zone">🏛️ PLACE CENTRALE</strong>
+          <span class="cal-deadline" id="cal-deadline">⏳ 5j avant Donjon</span>
+        </div>
+        <div class="cal-stats" id="cal-stats">
+          <span>⚔️ ATQ +0</span>
+          <span>❤️ PV +0</span>
+          <span>⭐ LIEN 0</span>
         </div>
       </div>
 
@@ -82,58 +92,91 @@
         <div id="joystick-base">
           <div id="joystick-knob"></div>
         </div>
-        <div class="joystick-hint">DÉPLACER</div>
+        <div class="joystick-hint">BOUGER</div>
       </div>
 
-      <!-- Right-side Mobile Action & Quick Rift Buttons -->
+      <!-- Right-side Mobile Action & Fast Dungeon -->
       <div class="campus-quick-bar">
-        <button id="btn-touch-interact" class="touch-interact-btn hidden" type="button">
+        <button
+          id="btn-touch-interact"
+          class="touch-interact-btn hidden"
+          type="button"
+        >
           ⚡ INTERAGIR
         </button>
-        <button id="btn-quick-boss" class="quick-rift-btn" type="button">
-          ⚡ FAILLE (BOSS)
+        <button id="btn-quick-map" class="quick-map-btn" type="button">
+          🗺️ ZONES / DONJON
         </button>
       </div>
 
       <button id="interact-prompt" class="hidden" type="button">
         <span class="prompt-key">E</span>
         <div class="prompt-copy">
-          <strong id="prompt-label">TERMINAL</strong>
-          <small id="prompt-sub">Interagir</small>
+          <strong id="prompt-label">INTERAGIR</strong>
+          <small id="prompt-sub"></small>
         </div>
       </button>
 
+      <!-- Dialogue Box -->
       <div id="dialogue-box" class="hidden">
         <img id="dlg-portrait" src="assets/art/p3.webp" alt="" />
         <div class="dlg-body">
-          <div class="dlg-speaker" id="dlg-speaker">Professeure Strategia</div>
+          <div class="dlg-speaker" id="dlg-speaker">Prof. Strategia</div>
           <p id="dlg-text"></p>
         </div>
         <button id="dlg-close" class="cta-mini" type="button">OK</button>
       </div>
+
+      <!-- Persona 5 Fast-Travel Map Modal -->
+      <div id="map-modal" class="hidden">
+        <div class="map-card">
+          <div class="map-header">
+            <div>
+              <div class="result-kicker">CARTE DE L'ACADÉMIE</div>
+              <h2>OÙ ALLER ?</h2>
+            </div>
+            <button id="btn-map-close" class="pill-btn" type="button">✕</button>
+          </div>
+          <div class="map-grid">
+            <button class="map-loc" data-zone="plaza" type="button">
+              <strong>🏛️ PLACE CENTRALE</strong>
+              <small>Campus extérieur · Entraînement (+PV / +ATQ)</small>
+            </button>
+            <button class="map-loc" data-zone="school" type="button">
+              <strong>🏫 L'ÉCOLE (CLASSE)</strong>
+              <small>Cours avec Strategia · Boost +8 ATQ</small>
+            </button>
+            <button class="map-loc" data-zone="hideout" type="button">
+              <strong>☕ REPAIRE CAFÉ</strong>
+              <small>Terrasse avec Nox · Lien +1 &amp; +20 PV</small>
+            </button>
+            <button class="map-loc map-dungeon" id="map-go-dungeon" type="button">
+              <strong>🔥 LANCER LE DONJON</strong>
+              <small id="map-dungeon-sub">Infiltrer le Palais de l'Hydre !</small>
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <!-- COMBAT JRPG HUD (PERSONA 5 / FF7 STYLE) -->
+    <!-- SIMPLIFIED COMBAT HUD -->
     <section id="combat-hud" class="hidden">
-      <!-- Boss Top Bar -->
       <div class="boss-hud">
         <div class="boss-header">
           <div>
-            <span class="boss-tag" id="boss-pattern-tag">STRATEGY</span>
+            <span class="boss-tag">BOSS</span>
             <h2 id="boss-name">HYDRE POLYMORPHE</h2>
           </div>
-          <div class="boss-form-pill" id="boss-form-pill">POSTURE AU SOL</div>
+          <div class="boss-form-pill" id="boss-form-pill">AU SOL</div>
         </div>
         <div class="bar-track boss-hp-track">
           <div class="bar-fill boss-hp-fill" id="boss-hp-fill"></div>
-          <span class="bar-label" id="boss-hp-text">260 / 260</span>
+          <span class="bar-label" id="boss-hp-text">240 / 240</span>
         </div>
         <div class="boss-charge-row">
-          <span id="boss-cue-text"
-            >L'Hydre rase l'arène — Tranchez à la LAME !</span
-          >
+          <span id="boss-cue-text">Utilise 🗡️ ÉPÉE !</span>
           <div class="boss-charge-wrap">
-            <small>RIPOSTE</small>
+            <small>ATTAQUE</small>
             <div class="mini-track">
               <div class="mini-fill" id="boss-charge-fill"></div>
             </div>
@@ -141,53 +184,53 @@
         </div>
       </div>
 
-      <!-- Status Ticker -->
       <div class="combat-ticker" id="combat-status-text">
-        Choisis la stratégie adaptée à la posture 3D du boss !
+        Frappe sur la FAIBLESSE indiquée !
       </div>
 
-      <!-- Bottom Left: Persona 5 Slanted Command Menu -->
+      <!-- Simplified 3-Attack Deck + Guard + Ultime -->
       <div class="command-deck">
         <button class="cmd-btn" data-move="0" id="cmd-0" type="button">
           <span class="cmd-key">1</span>
           <div class="cmd-info">
-            <strong id="cmd-name-0">LAME</strong>
-            <small id="cmd-tag-0">Contre : Au sol</small>
+            <strong id="cmd-name-0">🗡️ ÉPÉE</strong>
+            <small id="cmd-tag-0">Cible : Au sol</small>
           </div>
+          <span class="weak-badge hidden" id="weak-0">FAIBLESSE !</span>
         </button>
         <button class="cmd-btn" data-move="1" id="cmd-1" type="button">
           <span class="cmd-key">2</span>
           <div class="cmd-info">
-            <strong id="cmd-name-1">ARC</strong>
-            <small id="cmd-tag-1">Contre : En vol</small>
+            <strong id="cmd-name-1">🏹 ARC</strong>
+            <small id="cmd-tag-1">Cible : En vol</small>
           </div>
+          <span class="weak-badge hidden" id="weak-1">FAIBLESSE !</span>
         </button>
         <button class="cmd-btn" data-move="2" id="cmd-2" type="button">
           <span class="cmd-key">3</span>
           <div class="cmd-info">
-            <strong id="cmd-name-2">IMPULSION</strong>
-            <small id="cmd-tag-2">Contre : Blindage</small>
+            <strong id="cmd-name-2">💥 CHOC</strong>
+            <small id="cmd-tag-2">Cible : Bouclier</small>
           </div>
+          <span class="weak-badge hidden" id="weak-2">FAIBLESSE !</span>
         </button>
         <div class="cmd-row-secondary">
           <button class="cmd-guard" id="cmd-guard" type="button">
-            <span>SHIFT</span> GARDE
+            🛡️ PARER
           </button>
           <button class="cmd-rupture" id="cmd-rupture" type="button" disabled>
-            <span>R</span> RUPTURE
+            🔥 ULTIME
           </button>
         </div>
       </div>
 
-      <!-- Bottom Right: Hero Status Card -->
+      <!-- Hero Status Card -->
       <div class="hero-card">
         <img id="hud-hero-portrait" src="assets/art/p0.webp" alt="" />
         <div class="hero-stats">
           <div class="hero-name-row">
             <strong id="hud-hero-name">KAÏ</strong>
-            <span id="hud-combo-badge" class="combo-badge hidden"
-              >COMBO x2</span
-            >
+            <span id="hud-combo-badge" class="combo-badge hidden">x2</span>
           </div>
           <div class="stat-line">
             <small>PV</small>
@@ -197,13 +240,13 @@
             </div>
           </div>
           <div class="stat-line">
-            <small>ATB</small>
+            <small>ACTION</small>
             <div class="bar-track small-track">
               <div class="bar-fill atb-fill" id="hero-atb-fill"></div>
             </div>
           </div>
           <div class="stat-line">
-            <small>RUPT</small>
+            <small>ULTIME</small>
             <div class="bar-track small-track">
               <div class="bar-fill rupt-fill" id="hero-rupt-fill"></div>
             </div>
@@ -214,15 +257,15 @@
       <!-- Victory / Defeat Result Modal -->
       <div id="combat-result" class="hidden">
         <div class="result-card">
-          <div class="result-kicker" id="result-kicker">FAILLE REFERMÉE</div>
+          <div class="result-kicker" id="result-kicker">PALAIS SÉCURISÉ</div>
           <h2 id="result-title">VICTOIRE !</h2>
           <p id="result-desc"></p>
           <div class="result-actions">
-            <button id="btn-result-next" class="cta-primary" type="button">
-              CHAPITRE SUIVANT →
+            <button id="btn-result-campus" class="cta-primary" type="button">
+              RETOUR AU PLANNING (CAMPUS) →
             </button>
-            <button id="btn-result-campus" class="cta-secondary" type="button">
-              RETOUR AU CAMPUS 3D
+            <button id="btn-result-next" class="cta-secondary" type="button">
+              DONJON SUIVANT 🔥
             </button>
           </div>
         </div>

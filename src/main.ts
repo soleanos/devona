@@ -4,12 +4,26 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import "./style.css";
-import { CAMPUS_TERMINALS, CHAPTERS, HEROES } from "./game/data";
+import {
+  CHAPTERS,
+  HEROES,
+  SIMPLE_MOVES,
+  TIME_SLOTS,
+  TimeSlot,
+  WEEKDAYS,
+  ZoneId,
+} from "./game/data";
 import { SoundEngine } from "./audio/sound";
-import { CampusInteractable, CampusWorld } from "./world/campus";
+import { CampusWorld, ZoneInteractable } from "./world/campus";
 import { CombatArena, FloatingPop } from "./combat/arena";
 
 type GameMode = "title" | "campus" | "combat";
+
+const ZONE_LABELS: Record<ZoneId, string> = {
+  plaza: "🏛️ PLACE CENTRALE",
+  school: "🏫 L'ÉCOLE (CLASSE)",
+  hideout: "☕ REPAIRE CAFÉ",
+};
 
 class DevonaGame {
   private renderer: THREE.WebGLRenderer;
@@ -22,14 +36,24 @@ class DevonaGame {
   private mode: GameMode = "title";
   private heroIndex = 0;
   private chapterIndex = 0;
-  private initialRupture = 35;
+
+  // Persona 5 Royal Planning & Progression State
+  private dayNumber = 12; // Starts 12 AVR
+  private weekdayIdx = 0; // LUNDI
+  private timeSlot: TimeSlot = 0; // 0 MATIN, 1 APRÈS-MIDI, 2 SOIR
+  private daysLeft = CHAPTERS[0].deadlineDays;
+  private bonusAtk = 0;
+  private bonusMaxHp = 0;
+  private socialBond = 0;
+  private initialUltime = 35;
 
   private campus: CampusWorld;
   private combat: CombatArena | null = null;
-  private activeInteractable: CampusInteractable | null = null;
+  private activeInteractable: ZoneInteractable | null = null;
   private dialogueOpen = false;
+  private mapOpen = false;
 
-  // Keyboard & Pointer Camera state
+  // Input state
   private keys = new Set<string>();
   private camPointerId: number | null = null;
   private lastPointerX = 0;
@@ -50,8 +74,9 @@ class DevonaGame {
   private elCampusHud = document.getElementById("campus-hud")!;
   private elCombatHud = document.getElementById("combat-hud")!;
   private elBackCampus = document.getElementById("btn-back-campus")!;
+  private elMapBtn = document.getElementById("btn-map")!;
+  private elMapModal = document.getElementById("map-modal")!;
   private elSoundBtn = document.getElementById("btn-sound")!;
-  private elGamepadBadge = document.getElementById("gamepad-badge")!;
   private elPrompt = document.getElementById("interact-prompt")!;
   private elPromptLabel = document.getElementById("prompt-label")!;
   private elPromptSub = document.getElementById("prompt-sub")!;
@@ -63,6 +88,7 @@ class DevonaGame {
   private elDlgPortrait = document.getElementById("dlg-portrait") as HTMLImageElement;
   private elDlgSpeaker = document.getElementById("dlg-speaker")!;
   private elDlgText = document.getElementById("dlg-text")!;
+  private elTimeFlip = document.getElementById("time-transition")!;
   private elFloating = document.getElementById("floating-layer")!;
   private elCutIn = document.getElementById("cutin-overlay")!;
   private elCutInPortrait = document.getElementById("cutin-portrait") as HTMLImageElement;
@@ -87,7 +113,7 @@ class DevonaGame {
     this.renderer.toneMappingExposure = 1.1;
 
     this.scene.background = new THREE.Color(0x38bdf8);
-    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.008);
 
     this.camera = new THREE.PerspectiveCamera(
       54,
@@ -96,25 +122,24 @@ class DevonaGame {
       200,
     );
 
-    // Three.js Post-Processing Pipeline with Real Neon UnrealBloomPass
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.42, // strength (tuned crisp for sunlit campus, boosted in Rift combat)
-      0.45, // radius
-      0.82, // threshold
+      0.42,
+      0.45,
+      0.82,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // Campus World
     this.campus = new CampusWorld(HEROES[this.heroIndex]);
     this.scene.add(this.campus.group);
 
     this.buildHeroSelector();
     this.bindEvents();
     this.bindTouchJoystick();
+    this.refreshCalendarHud();
     this.animate();
   }
 
@@ -213,12 +238,15 @@ class DevonaGame {
       this.keys.add(code);
 
       if (this.mode === "campus") {
+        if (code === "KeyM" || code === "Tab") {
+          e.preventDefault();
+          this.toggleMap();
+          return;
+        }
         if (code === "KeyE" || code === "Space" || code === "Enter") {
-          if (this.dialogueOpen) {
-            this.closeDialogue();
-          } else if (this.activeInteractable) {
+          if (this.dialogueOpen) this.closeDialogue();
+          else if (!this.mapOpen && this.activeInteractable)
             this.handleInteraction(this.activeInteractable);
-          }
         }
       } else if (this.mode === "combat" && this.combat) {
         if (code === "Digit1" || code === "Numpad1") this.combat.executeMove(0);
@@ -237,10 +265,11 @@ class DevonaGame {
       this.keys.delete(e.code);
     });
 
-    // Multi-touch compatible camera orbit on canvas
+    // Multi-touch camera orbit on canvas
     const canvas = this.renderer.domElement;
     canvas.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "campus" || this.camPointerId !== null) return;
+      if (this.mode !== "campus" || this.camPointerId !== null || this.mapOpen)
+        return;
       this.camPointerId = e.pointerId;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
@@ -263,7 +292,7 @@ class DevonaGame {
     window.addEventListener("pointerup", endCamDrag);
     window.addEventListener("pointercancel", endCamDrag);
 
-    // Touch & Click Interaction buttons
+    // Touch & Click Interaction
     const triggerInteract = () => {
       if (this.dialogueOpen) this.closeDialogue();
       else if (this.activeInteractable)
@@ -272,11 +301,33 @@ class DevonaGame {
     this.elTouchInteract.addEventListener("click", triggerInteract);
     this.elPrompt.addEventListener("click", triggerInteract);
 
-    // UI Buttons
+    // Fast-Travel Map controls
+    this.elMapBtn.addEventListener("click", () => this.toggleMap());
+    document
+      .getElementById("btn-quick-map")!
+      .addEventListener("click", () => this.toggleMap());
+    document
+      .getElementById("btn-map-close")!
+      .addEventListener("click", () => this.toggleMap(false));
+
+    document.querySelectorAll(".map-loc[data-zone]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const z = btn.getAttribute("data-zone") as ZoneId;
+        this.toggleMap(false);
+        this.travelToZone(z);
+      });
+    });
+
+    document.getElementById("map-go-dungeon")!.addEventListener("click", () => {
+      this.toggleMap(false);
+      this.enterCombat(this.chapterIndex);
+    });
+
+    // Main UI Buttons
     document.getElementById("btn-start-campus")!.addEventListener("click", () => {
       this.sound.unlock();
       this.sound.uiClick();
-      this.enterCampus();
+      this.enterCampus("plaza");
     });
 
     document.getElementById("btn-start-boss")!.addEventListener("click", () => {
@@ -284,13 +335,9 @@ class DevonaGame {
       this.enterCombat(this.chapterIndex);
     });
 
-    document.getElementById("btn-quick-boss")!.addEventListener("click", () => {
-      this.enterCombat(this.chapterIndex);
-    });
-
     this.elBackCampus.addEventListener("click", () => {
       this.sound.uiClick();
-      this.enterCampus();
+      this.enterCampus("plaza");
     });
 
     this.elSoundBtn.addEventListener("click", () => {
@@ -317,30 +364,91 @@ class DevonaGame {
       this.combat?.executeRupture();
     });
 
-    document.getElementById("btn-result-next")!.addEventListener("click", () => {
-      this.sound.uiClick();
-      if (this.combat?.getSnapshot().outcome === "defeat") {
-        this.enterCombat(this.chapterIndex);
-      } else {
-        this.chapterIndex = (this.chapterIndex + 1) % CHAPTERS.length;
-        this.enterCombat(this.chapterIndex);
-      }
-    });
-
     document.getElementById("btn-result-campus")!.addEventListener("click", () => {
       this.sound.uiClick();
       if (this.combat?.getSnapshot().outcome === "victory") {
         this.chapterIndex = (this.chapterIndex + 1) % CHAPTERS.length;
+        this.daysLeft = CHAPTERS[this.chapterIndex].deadlineDays;
+        this.advanceDayAfterDungeon();
       }
-      this.enterCampus();
+      this.enterCampus("plaza");
     });
 
-    window.addEventListener("gamepadconnected", () => {
-      this.elGamepadBadge.classList.remove("hidden");
+    document.getElementById("btn-result-next")!.addEventListener("click", () => {
+      this.sound.uiClick();
+      if (this.combat?.getSnapshot().outcome === "victory") {
+        this.chapterIndex = (this.chapterIndex + 1) % CHAPTERS.length;
+        this.daysLeft = CHAPTERS[this.chapterIndex].deadlineDays;
+      }
+      this.enterCombat(this.chapterIndex);
     });
-    window.addEventListener("gamepaddisconnected", () => {
-      this.elGamepadBadge.classList.add("hidden");
-    });
+  }
+
+  private toggleMap(force?: boolean) {
+    this.sound.uiClick();
+    this.mapOpen = force !== undefined ? force : !this.mapOpen;
+    this.elMapModal.classList.toggle("hidden", !this.mapOpen);
+    document.getElementById("map-dungeon-sub")!.textContent =
+      `Infiltrer : ${CHAPTERS[this.chapterIndex].palaceName}`;
+  }
+
+  private refreshCalendarHud() {
+    const slot = TIME_SLOTS[this.timeSlot];
+    const weekday = WEEKDAYS[this.weekdayIdx % 7].slice(0, 3);
+    document.getElementById("cal-date")!.textContent =
+      `${this.dayNumber} AVR · ${weekday}`;
+    document.getElementById("cal-slot")!.textContent =
+      `${slot.icon} ${slot.label}`;
+    document.getElementById("cal-zone")!.textContent =
+      ZONE_LABELS[this.campus.currentZone];
+    document.getElementById("cal-deadline")!.textContent =
+      this.daysLeft <= 1
+        ? "🔥 JOUR DU DONJON !"
+        : `⏳ ${this.daysLeft}j avant Donjon`;
+    document.getElementById("cal-stats")!.innerHTML = `
+      <span>⚔️ ATQ +${this.bonusAtk}</span>
+      <span>❤️ PV +${this.bonusMaxHp}</span>
+      <span>⭐ LIEN ${this.socialBond}</span>
+    `;
+    this.campus.applyTimeSlot(this.timeSlot);
+  }
+
+  private advanceTimeSlot(bonusText: string) {
+    this.sound.terminalSync();
+    if (this.timeSlot < 2) {
+      this.timeSlot = (this.timeSlot + 1) as TimeSlot;
+    } else {
+      this.timeSlot = 0;
+      this.dayNumber++;
+      this.weekdayIdx++;
+      this.daysLeft = Math.max(0, this.daysLeft - 1);
+    }
+
+    const slot = TIME_SLOTS[this.timeSlot];
+    const weekday = WEEKDAYS[this.weekdayIdx % 7];
+    document.getElementById("flip-date")!.textContent =
+      `${this.dayNumber} AVR · ${weekday}`;
+    document.getElementById("flip-slot")!.textContent =
+      `${slot.icon} ${slot.label}`;
+    document.getElementById("flip-bonus")!.textContent = bonusText;
+
+    this.elTimeFlip.classList.remove("hidden");
+    this.refreshCalendarHud();
+
+    setTimeout(() => {
+      this.elTimeFlip.classList.add("hidden");
+      if (this.daysLeft === 0) {
+        // Persona 5 Royal Deadline reached -> Auto-trigger Dungeon!
+        this.enterCombat(this.chapterIndex);
+      }
+    }, 1350);
+  }
+
+  private advanceDayAfterDungeon() {
+    this.timeSlot = 0;
+    this.dayNumber++;
+    this.weekdayIdx++;
+    this.refreshCalendarHud();
   }
 
   private flashTransition(cb: () => void) {
@@ -348,17 +456,26 @@ class DevonaGame {
     setTimeout(() => {
       cb();
       setTimeout(() => this.elFlash.classList.remove("active"), 180);
-    }, 220);
+    }, 200);
   }
 
-  private enterCampus() {
+  private travelToZone(zone: ZoneId) {
+    this.sound.uiClick();
+    this.flashTransition(() => {
+      this.campus.setZone(zone);
+      this.refreshCalendarHud();
+    });
+  }
+
+  private enterCampus(zone: ZoneId = "plaza") {
     this.flashTransition(() => {
       if (this.combat) {
         this.scene.remove(this.combat.group);
         this.combat = null;
       }
       this.campus.group.visible = true;
-      this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+      this.campus.setZone(zone);
+      this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.008);
       this.scene.background = new THREE.Color(0x38bdf8);
       this.bloomPass.strength = 0.42;
       this.bloomPass.threshold = 0.82;
@@ -368,10 +485,10 @@ class DevonaGame {
       this.elCombatHud.classList.add("hidden");
       this.elResult.classList.add("hidden");
       this.elBackCampus.classList.add("hidden");
+      this.elMapBtn.classList.remove("hidden");
       this.elCampusHud.classList.remove("hidden");
 
-      const ch = CHAPTERS[this.chapterIndex];
-      document.getElementById("obj-chapter")!.textContent = ch.title;
+      this.refreshCalendarHud();
       this.sound.playTrack("campus");
     });
   }
@@ -380,6 +497,7 @@ class DevonaGame {
     this.sound.portalEnter();
     this.flashTransition(() => {
       this.closeDialogue();
+      this.toggleMap(false);
       this.campus.group.visible = false;
       if (this.combat) {
         this.scene.remove(this.combat.group);
@@ -391,8 +509,9 @@ class DevonaGame {
         hero,
         ch,
         this.sound,
-        this.campus.activatedTerminals,
-        this.initialRupture,
+        this.bonusAtk,
+        this.bonusMaxHp,
+        this.initialUltime,
       );
       this.combat.onFloatingPop = (pop) => this.spawnFloatingPop(pop);
       this.combat.onCutIn = (label, color) => this.showCutIn(label, color);
@@ -405,20 +524,21 @@ class DevonaGame {
       this.mode = "combat";
 
       document.getElementById("boss-name")!.textContent = ch.bossName;
-      document.getElementById("boss-pattern-tag")!.textContent = ch.patternLabel;
       (document.getElementById("hud-hero-portrait") as HTMLImageElement).src =
         hero.portrait;
       document.getElementById("hud-hero-name")!.textContent =
         hero.name.toUpperCase();
 
-      ch.moves.forEach((m, idx) => {
-        document.getElementById(`cmd-name-${idx}`)!.textContent = m.name;
+      SIMPLE_MOVES.forEach((m, idx) => {
+        document.getElementById(`cmd-name-${idx}`)!.textContent =
+          `${m.icon} ${m.name}`;
         document.getElementById(`cmd-tag-${idx}`)!.textContent =
-          `Contre : ${m.counterForm}`;
+          `Cible : ${m.counterLabel}`;
       });
 
       this.elTitle.classList.add("hidden");
       this.elCampusHud.classList.add("hidden");
+      this.elMapBtn.classList.add("hidden");
       this.elResult.classList.add("hidden");
       this.elCombatHud.classList.remove("hidden");
       this.elBackCampus.classList.remove("hidden");
@@ -426,53 +546,32 @@ class DevonaGame {
     });
   }
 
-  private handleInteraction(item: CampusInteractable) {
-    if (item.kind === "portal") {
+  private handleInteraction(item: ZoneInteractable) {
+    if (item.kind === "dungeon") {
       this.enterCombat(this.chapterIndex);
       return;
     }
 
-    if (item.kind === "terminal" && item.terminalIndex !== undefined) {
-      const spec = CAMPUS_TERMINALS[item.terminalIndex];
-      this.campus.markTerminalActivated(item.terminalIndex);
-      this.sound.terminalSync();
-      document
-        .getElementById(`mod-chip-${item.terminalIndex}`)
-        ?.classList.add("active");
-      this.openDialogue(
-        HEROES[this.heroIndex].portrait,
-        spec.name,
-        spec.message,
-      );
+    if (item.kind === "travel" && item.targetZone) {
+      this.travelToZone(item.targetZone);
       return;
     }
 
-    if (item.kind === "npc") {
-      this.sound.uiClick();
-      if (item.npcId === "strategia") {
-        this.openDialogue(
-          "assets/art/p3.webp",
-          "Professeure Strategia",
-          "Dans la Faille, l'Hydre change de posture en 3D : CYAN au sol (Lame), OR en vol (Arc), MAGENTA blindée (Impulsion). Adapte ta stratégie en direct !",
-        );
-      } else {
-        this.initialRupture = 85;
-        this.sound.terminalSync();
-        this.openDialogue(
-          "assets/art/p4.webp",
-          "Nox · Promotion 01",
-          "J'ai surcadencé ton noyau ! Tu commenceras ton prochain combat avec 85% de Jauge de Rupture. Dès qu'elle atteint 100%, déclenche RUPTURE !",
-        );
+    if (item.kind === "activity") {
+      if (item.activityId === "class") {
+        this.bonusAtk += 8;
+        this.advanceTimeSlot("📚 COURS TERMINÉ · +8 ATQ !");
+      } else if (item.activityId === "hangout") {
+        this.socialBond++;
+        this.bonusMaxHp += 20;
+        this.initialUltime = Math.min(100, this.initialUltime + 20);
+        this.advanceTimeSlot(`☕ LIEN NOX RANG ${this.socialBond} · +20 PV !`);
+      } else if (item.activityId === "train") {
+        this.bonusAtk += 4;
+        this.bonusMaxHp += 10;
+        this.advanceTimeSlot("⚔️ ENTRAÎNEMENT · +4 ATQ & +10 PV !");
       }
     }
-  }
-
-  private openDialogue(portrait: string, speaker: string, text: string) {
-    this.dialogueOpen = true;
-    this.elDlgPortrait.src = portrait;
-    this.elDlgSpeaker.textContent = speaker;
-    this.elDlgText.textContent = text;
-    this.elDialogue.classList.remove("hidden");
   }
 
   private closeDialogue() {
@@ -523,11 +622,10 @@ class DevonaGame {
       Boolean(pad.buttons[idx]?.pressed) && !this.prevPadButtons[idx];
 
     if (this.mode === "campus") {
-      if (justPressed(0)) {
-        if (this.dialogueOpen) this.closeDialogue();
-        else if (this.activeInteractable)
-          this.handleInteraction(this.activeInteractable);
+      if (justPressed(0) && !this.mapOpen && this.activeInteractable) {
+        this.handleInteraction(this.activeInteractable);
       }
+      if (justPressed(5)) this.toggleMap(); // R1 Fast Travel like P5R!
     } else if (this.mode === "combat" && this.combat) {
       if (justPressed(2)) this.combat.executeMove(0);
       if (justPressed(3)) this.combat.executeMove(1);
@@ -552,11 +650,13 @@ class DevonaGame {
       `${snap.bossHp} / ${snap.bossMaxHp}`;
 
     const formPill = document.getElementById("boss-form-pill") as HTMLElement;
-    formPill.textContent = snap.staggered ? "CHOC · VULNÉRABLE !" : form.name;
+    formPill.textContent = snap.staggered ? "🔥 ÉTOURDI !" : form.name;
     formPill.style.borderColor = snap.staggered ? "#ff2a6d" : form.colorHex;
     formPill.style.color = snap.staggered ? "#ff2a6d" : form.colorHex;
 
-    document.getElementById("boss-cue-text")!.textContent = form.cue;
+    document.getElementById("boss-cue-text")!.textContent = snap.staggered
+      ? "Toutes les attaques font FAIBLESSE !"
+      : form.shortCue;
     (document.getElementById("boss-charge-fill") as HTMLElement).style.width =
       `${snap.bossCharge}%`;
     document.getElementById("combat-status-text")!.textContent =
@@ -573,7 +673,7 @@ class DevonaGame {
 
     const comboEl = document.getElementById("hud-combo-badge")!;
     if (snap.combo >= 2) {
-      comboEl.textContent = `COMBO x${snap.combo}`;
+      comboEl.textContent = `x${snap.combo}`;
       comboEl.classList.remove("hidden");
     } else {
       comboEl.classList.add("hidden");
@@ -582,8 +682,12 @@ class DevonaGame {
     const ready = snap.atb >= 100 && snap.outcome === "fighting";
     [0, 1, 2].forEach((idx) => {
       const btn = document.getElementById(`cmd-${idx}`) as HTMLButtonElement;
+      const isWeak = idx === snap.bossForm || snap.staggered;
       btn.disabled = !ready;
-      btn.classList.toggle("recommended", ready && idx === snap.bossForm);
+      btn.classList.toggle("recommended", ready && isWeak);
+      document
+        .getElementById(`weak-${idx}`)!
+        .classList.toggle("hidden", !isWeak);
     });
 
     const ruptBtn = document.getElementById("cmd-rupture") as HTMLButtonElement;
@@ -592,17 +696,15 @@ class DevonaGame {
     if (snap.outcome !== "fighting" && this.elResult.classList.contains("hidden")) {
       const isWin = snap.outcome === "victory";
       document.getElementById("result-kicker")!.textContent = isWin
-        ? "FAILLE REFERMÉE"
-        : "SYSTÈME SURCHARGÉ";
+        ? "PALAIS SÉCURISÉ !"
+        : "K.O.";
       document.getElementById("result-title")!.textContent = isWin
         ? "VICTOIRE !"
         : "DÉFAITE";
       document.getElementById("result-desc")!.textContent = snap.statusText;
       document.getElementById("btn-result-next")!.textContent = isWin
-        ? this.chapterIndex === 0
-          ? "CHAPITRE II : HYDRE DU NÉANT →"
-          : "REJOUER LE CHAPITRE I →"
-        : "RÉESSAYER LE COMBAT →";
+        ? "DONJON SUIVANT 🔥"
+        : "RÉESSAYER LE DONJON";
       this.elResult.classList.remove("hidden");
     }
   }
@@ -619,7 +721,7 @@ class DevonaGame {
       let moveZ = pad.moveZ + this.joyMoveZ;
       let camTurn = pad.camTurn;
 
-      if (!this.dialogueOpen && this.mode === "campus") {
+      if (!this.dialogueOpen && !this.mapOpen && this.mode === "campus") {
         if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) moveZ -= 1;
         if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) moveZ += 1;
         if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) moveX -= 1;
@@ -645,13 +747,11 @@ class DevonaGame {
       if (
         this.mode === "campus" &&
         this.activeInteractable &&
-        !this.dialogueOpen
+        !this.dialogueOpen &&
+        !this.mapOpen
       ) {
         this.elTouchInteract.classList.remove("hidden");
-        this.elTouchInteract.textContent =
-          this.activeInteractable.kind === "portal"
-            ? "⚡ ENTRER FAILLE"
-            : `⚡ ${this.activeInteractable.label.split(" ")[0]}`;
+        this.elTouchInteract.textContent = this.activeInteractable.label;
 
         const proj = this.activeInteractable.position
           .clone()

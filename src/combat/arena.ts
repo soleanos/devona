@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BossChapter, HeroConfig } from "../game/data";
+import { BossChapter, HeroConfig, SIMPLE_MOVES } from "../game/data";
 import { CharacterRig, createCharacterRig } from "../world/character";
 import { SoundEngine } from "../audio/sound";
 import {
@@ -46,7 +46,7 @@ export class CombatArena {
   private heroConfig: HeroConfig;
   private chapter: BossChapter;
   private sound: SoundEngine;
-  private terminalBoosts: Set<number>;
+  private bonusAtk: number;
 
   // Boss 3D rig
   private bossRoot = new THREE.Group();
@@ -63,8 +63,8 @@ export class CombatArena {
   // Combat state
   private hp = 120;
   private maxHp = 120;
-  private bossHp = 260;
-  private bossMaxHp = 260;
+  private bossHp = 240;
+  private bossMaxHp = 240;
   private atb = 100;
   private rupture = 35;
   private bossForm = 0;
@@ -97,20 +97,21 @@ export class CombatArena {
     heroConfig: HeroConfig,
     chapter: BossChapter,
     sound: SoundEngine,
-    terminalBoosts: Set<number>,
+    bonusAtk = 0,
+    bonusMaxHp = 0,
     initialRupture = 35,
   ) {
     this.heroConfig = heroConfig;
     this.chapter = chapter;
     this.sound = sound;
-    this.terminalBoosts = terminalBoosts;
-    this.maxHp = heroConfig.hp + chapter.id * 25;
+    this.bonusAtk = bonusAtk;
+    this.maxHp = heroConfig.hp + bonusMaxHp + chapter.id * 20;
     this.hp = this.maxHp;
     this.bossMaxHp = chapter.bossMaxHp;
     this.bossHp = this.bossMaxHp;
     this.rupture = Math.min(100, initialRupture);
     this.bossForm = 0;
-    this.statusText = chapter.forms[0].cue;
+    this.statusText = `FAIBLESSE : ${chapter.forms[0].shortCue}`;
 
     // Dramatic Rift Lighting
     const hemi = new THREE.HemisphereLight(0xa5b4fc, 0x2e1065, 1.15);
@@ -424,9 +425,9 @@ export class CombatArena {
   public triggerGuard() {
     if (this.outcome !== "fighting" || this.guardTimer > 0) return;
     this.guarding = true;
-    this.guardTimer = 1.6;
+    this.guardTimer = 1.8;
     this.sound.uiClick();
-    this.statusText = "GARDE CINÉTIQUE ACTIVE ! (-70% dégâts + Focus)";
+    this.statusText = "🛡️ PARADE ACTIVE ! Tu bloqueras la prochaine attaque.";
   }
 
   public executeMove(moveIndex: 0 | 1 | 2) {
@@ -438,14 +439,13 @@ export class CombatArena {
     this.attackMoveKind = moveIndex;
     this.attackAnimTimer = 0.72;
 
+    const move = SIMPLE_MOVES[moveIndex];
     const weak = moveIndex === this.bossForm || this.staggerTimer > 0;
-    const boosted = this.terminalBoosts.has(moveIndex) ? 1.2 : 1.0;
 
     let dmg = weak
-      ? (44 + this.heroConfig.bonusDmg) * boosted
-      : 14 * boosted;
-    if (this.staggerTimer > 0) dmg *= 1.3;
-    dmg = Math.round(dmg);
+      ? 45 + this.heroConfig.bonusDmg + this.bonusAtk
+      : 14 + Math.round(this.bonusAtk * 0.4);
+    if (this.staggerTimer > 0) dmg = Math.round(dmg * 1.3);
 
     this.bossHp = Math.max(0, this.bossHp - dmg);
     this.bossHitFlash = 0.25;
@@ -454,49 +454,49 @@ export class CombatArena {
       this.camMode = "dash";
       this.camTimer = 0.72;
       this.sound.slash(weak);
-      this.spawnSlashVfx(this.chapter.moves[0].color);
+      this.spawnSlashVfx(move.color);
     } else if (moveIndex === 1) {
       this.camMode = "ranged";
       this.camTimer = 0.75;
       this.sound.arrowVolley(weak);
-      this.spawnArrowVolley(this.chapter.moves[1].color);
+      this.spawnArrowVolley(move.color);
     } else {
       this.camMode = "shock";
       this.camTimer = 0.78;
       this.sound.shockwave(weak);
-      this.spawnShockwave(this.chapter.moves[2].color);
+      this.spawnShockwave(move.color);
     }
 
     if (weak) {
       this.combo++;
-      this.rupture = Math.min(100, this.rupture + 34);
-      this.atb = 35;
+      this.rupture = Math.min(100, this.rupture + 35);
+      this.atb = 40;
       this.shakeIntensity = 0.32;
       if (this.heroConfig.healOnWeak > 0) {
         this.hp = Math.min(this.maxHp, this.hp + this.heroConfig.healOnWeak);
       }
       this.onFloatingPop?.({
         text: `-${dmg}`,
-        subtext: "FAILLE !",
-        color: this.chapter.moves[moveIndex].colorHex,
+        subtext: "FAIBLESSE !",
+        color: move.colorHex,
         big: true,
         x: 0.54,
         y: 0.32,
       });
-      this.statusText = `FAILLE EXPLOITÉE ! ${this.chapter.moves[moveIndex].name} brise la posture !`;
       this.shiftBossForm();
+      this.statusText = `FAIBLESSE ! Maintenant : ${this.chapter.forms[this.bossForm].shortCue}`;
     } else {
       this.combo = 0;
       this.shakeIntensity = 0.12;
       this.onFloatingPop?.({
         text: `-${dmg}`,
-        subtext: "RÉSISTÉ",
+        subtext: "BLOQUÉ",
         color: "#94a3b8",
         x: 0.55,
         y: 0.35,
       });
-      this.statusText = `Dévié ! Observe la couleur 3D : ${this.chapter.forms[this.bossForm].cue}`;
-      this.bossCharge = Math.min(100, this.bossCharge + 28);
+      this.statusText = `Mauvaise arme ! ${this.chapter.forms[this.bossForm].shortCue}`;
+      this.bossCharge = Math.min(100, this.bossCharge + 24);
     }
 
     if (this.bossHp <= 0) {
@@ -511,7 +511,7 @@ export class CombatArena {
   public executeRupture() {
     if (this.outcome !== "fighting" || this.rupture < 100) return;
     this.rupture = 0;
-    this.atb = 50;
+    this.atb = 55;
     this.attackMoveKind = 3;
     this.attackAnimTimer = 1.25;
     this.camMode = "rupture";
@@ -520,24 +520,23 @@ export class CombatArena {
     this.staggerTimer = 5.5;
     this.bossCharge = 0;
 
-    const dmg = Math.round(98 + this.heroConfig.bonusDmg * 1.5);
+    const dmg = Math.round(95 + this.heroConfig.bonusDmg * 1.4 + this.bonusAtk * 1.5);
     this.bossHp = Math.max(0, this.bossHp - dmg);
     this.bossHitFlash = 0.6;
     this.sound.ruptureBoom();
 
-    this.onCutIn?.("RUPTURE TOTALE !", this.heroConfig.accentHex);
+    this.onCutIn?.("ATTAQUE ULTIME !", this.heroConfig.accentHex);
     this.spawnRuptureBeams();
 
     this.onFloatingPop?.({
       text: `-${dmg}`,
-      subtext: "CHOC · RUPTURE !",
+      subtext: "ULTIME !",
       color: "#ff2a6d",
       big: true,
       x: 0.52,
       y: 0.28,
     });
-    this.statusText =
-      "RUPTURE ! L'Hydre est en CHOC — toutes vos attaques percent sa garde !";
+    this.statusText = "🔥 BOSS ÉTOURDI ! Toutes tes attaques font critique !";
 
     if (this.bossHp <= 0) {
       this.outcome = "victory";
@@ -564,28 +563,28 @@ export class CombatArena {
     this.shakeIntensity = 0.28;
     this.sound.hitPlayer();
 
-    let rawDmg = 22 + this.chapter.id * 6 - this.heroConfig.damageReduce;
+    let rawDmg = 20 + this.chapter.id * 6 - this.heroConfig.damageReduce;
     if (this.guarding) {
-      rawDmg = Math.max(4, Math.round(rawDmg * 0.3));
-      this.rupture = Math.min(100, this.rupture + 22);
+      rawDmg = Math.max(4, Math.round(rawDmg * 0.28));
+      this.rupture = Math.min(100, this.rupture + 25);
       this.onFloatingPop?.({
         text: `-${rawDmg}`,
-        subtext: "PARADE !",
+        subtext: "PARÉ !",
         color: "#00f5d4",
         x: 0.32,
         y: 0.52,
       });
-      this.statusText = "Parade parfaite ! +22% Jauge de Rupture !";
+      this.statusText = "🛡️ Bien paré ! +25% jauge Ultime !";
     } else {
       rawDmg = Math.max(8, rawDmg);
       this.onFloatingPop?.({
         text: `-${rawDmg}`,
-        subtext: "RIPOSTE",
+        subtext: "TOUCHÉ !",
         color: "#ff2a6d",
         x: 0.32,
         y: 0.52,
       });
-      this.statusText = `L'Hydre contre-attaque ! ${this.chapter.forms[this.bossForm].cue}`;
+      this.statusText = `Le Boss attaque ! ${this.chapter.forms[this.bossForm].shortCue}`;
     }
 
     this.hp = Math.max(0, this.hp - rawDmg);
@@ -594,7 +593,7 @@ export class CombatArena {
     if (this.hp <= 0) {
       this.outcome = "defeat";
       this.statusText =
-        "Système surchargé… Réessayez la Faille ou calibrez les terminaux du campus !";
+        "K.O. ! Retourne à l'École ou au Repaire pour monter tes stats avant de retenter le Donjon !";
     } else {
       this.shiftBossForm();
     }
