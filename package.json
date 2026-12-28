@@ -1,32 +1,20 @@
 {
   "name": "devona",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Devona | Les failles de l'Académie — RPG pédagogique en français",
+  "description": "Devona | Les failles de l'Académie — JRPG 3D WebGL",
   "type": "module",
-  "engines": {
-    "node": "^20.19 || ^22.12 || >=24"
-  },
   "scripts": {
-    "build": "ngc -p tsconfig.json && node scripts/bundle.mjs",
-    "start": "npm run build && node scripts/serve.mjs",
-    "test": "tsc -p tsconfig.test.json && node --test .tests/tests/*.test.js",
-    "check": "npm test && npm run build"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@angular/common": "20.3.15",
-    "@angular/core": "20.3.15",
-    "@angular/platform-browser": "20.3.15",
-    "phaser": "3.90.0",
-    "rxjs": "7.8.2",
-    "tslib": "2.8.1"
+    "three": "^0.174.0"
   },
   "devDependencies": {
-    "@angular/compiler": "20.3.15",
-    "@angular/compiler-cli": "20.3.15",
-    "@types/node": "22.15.30",
-    "esbuild": "0.25.12",
-    "prettier": "^3.10.3",
-    "typescript": "5.9.3"
+    "@types/three": "^0.174.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
   }
 }

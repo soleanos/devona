@@ -1,1 +1,224 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>DEVONA • Les failles de l’Académie</title><link rel="icon" href="assets/art/p0.webp"><link rel="stylesheet" href="src/style.css"></head><body><div id="fx" aria-hidden="true"></div><devona-root>Chargement de Devona…</devona-root><script src="devona.js"></script></body></html>
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>DEVONA 3D • Les failles de l'Académie</title>
+    <link rel="icon" href="assets/art/p0.webp" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+    <div id="transition-flash" aria-hidden="true"></div>
+    <div id="floating-layer" aria-hidden="true"></div>
+
+    <!-- Persona 5 / FF7 Rupture Cut-In -->
+    <div id="cutin-overlay" class="hidden" aria-hidden="true">
+      <div class="cutin-band">
+        <img id="cutin-portrait" src="assets/art/p0.webp" alt="" />
+        <div class="cutin-text" id="cutin-label">RUPTURE TOTALE !</div>
+      </div>
+    </div>
+
+    <!-- Top Global Controls -->
+    <div id="top-bar">
+      <div class="brand-chip">DEVONA <span>3D</span></div>
+      <div class="top-actions">
+        <span id="gamepad-badge" class="pill hidden">MANETTE CONNECTÉE</span>
+        <button id="btn-sound" class="pill-btn" type="button">SON : ON</button>
+        <button id="btn-back-campus" class="pill-btn hidden" type="button">
+          ← CAMPUS
+        </button>
+      </div>
+    </div>
+
+    <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
+    <section id="title-screen" class="overlay-screen">
+      <div class="title-panel">
+        <div class="title-kicker">JRPG 3D · PROMOTION 01 · WEBGL</div>
+        <h1 class="title-logo">DEVONA</h1>
+        <p class="title-sub">
+          LES FAILLES DE L'ACADÉMIE — Exploration 3D &amp; Combats Cinématiques
+        </p>
+
+        <div class="hero-selector" id="hero-selector"></div>
+
+        <div class="title-cta-row">
+          <button id="btn-start-campus" class="cta-primary" type="button">
+            EXPLORER L'ACADÉMIE 3D →
+          </button>
+          <button id="btn-start-boss" class="cta-secondary" type="button">
+            COMBAT BOSS DIRECT
+          </button>
+        </div>
+
+        <div class="controls-legend">
+          <span><b>ZQSD / Flèches</b> Déplacer</span>
+          <span><b>Shift</b> Sprint</span>
+          <span><b>Souris (glisser)</b> Caméra</span>
+          <span><b>E</b> Interagir</span>
+          <span><b>1 · 2 · 3 · R</b> Compétences</span>
+          <span><b>Manette PS5/Xbox</b> Supportée</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- EXPLORATION HUD -->
+    <section id="campus-hud" class="hidden">
+      <div class="objective-card">
+        <div class="obj-kicker" id="obj-chapter">CHAPITRE I · ACADÉMIE</div>
+        <div class="obj-title" id="obj-text">
+          Calibre les terminaux 3D puis entre dans la Faille au Nord
+        </div>
+        <div class="obj-chips">
+          <span class="mod-chip" id="mod-chip-0">LAME</span>
+          <span class="mod-chip" id="mod-chip-1">ARC</span>
+          <span class="mod-chip" id="mod-chip-2">IMPULSION</span>
+        </div>
+      </div>
+
+      <div class="campus-quick-bar">
+        <button id="btn-quick-boss" class="quick-rift-btn" type="button">
+          ⚡ TÉLÉPORTATION FAILLE (BOSS)
+        </button>
+      </div>
+
+      <div id="interact-prompt" class="hidden">
+        <span class="prompt-key">E</span>
+        <div class="prompt-copy">
+          <strong id="prompt-label">TERMINAL</strong>
+          <small id="prompt-sub">Interagir</small>
+        </div>
+      </div>
+
+      <div id="dialogue-box" class="hidden">
+        <img id="dlg-portrait" src="assets/art/p3.webp" alt="" />
+        <div class="dlg-body">
+          <div class="dlg-speaker" id="dlg-speaker">Professeure Strategia</div>
+          <p id="dlg-text"></p>
+        </div>
+        <button id="dlg-close" class="cta-mini" type="button">OK [E]</button>
+      </div>
+    </section>
+
+    <!-- COMBAT JRPG HUD (PERSONA 5 / FF7 STYLE) -->
+    <section id="combat-hud" class="hidden">
+      <!-- Boss Top Bar -->
+      <div class="boss-hud">
+        <div class="boss-header">
+          <div>
+            <span class="boss-tag" id="boss-pattern-tag">STRATEGY</span>
+            <h2 id="boss-name">HYDRE POLYMORPHE</h2>
+          </div>
+          <div class="boss-form-pill" id="boss-form-pill">POSTURE AU SOL</div>
+        </div>
+        <div class="bar-track boss-hp-track">
+          <div class="bar-fill boss-hp-fill" id="boss-hp-fill"></div>
+          <span class="bar-label" id="boss-hp-text">260 / 260</span>
+        </div>
+        <div class="boss-charge-row">
+          <span id="boss-cue-text"
+            >L'Hydre rase l'arène — Tranchez à la LAME !</span
+          >
+          <div class="boss-charge-wrap">
+            <small>RIPOSTE</small>
+            <div class="mini-track">
+              <div class="mini-fill" id="boss-charge-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Status Ticker -->
+      <div class="combat-ticker" id="combat-status-text">
+        Choisis la stratégie adaptée à la posture 3D du boss !
+      </div>
+
+      <!-- Bottom Left: Persona 5 Slanted Command Menu -->
+      <div class="command-deck">
+        <button class="cmd-btn" data-move="0" id="cmd-0" type="button">
+          <span class="cmd-key">1</span>
+          <div class="cmd-info">
+            <strong id="cmd-name-0">LAME</strong>
+            <small id="cmd-tag-0">Contre : Au sol</small>
+          </div>
+        </button>
+        <button class="cmd-btn" data-move="1" id="cmd-1" type="button">
+          <span class="cmd-key">2</span>
+          <div class="cmd-info">
+            <strong id="cmd-name-1">ARC</strong>
+            <small id="cmd-tag-1">Contre : En vol</small>
+          </div>
+        </button>
+        <button class="cmd-btn" data-move="2" id="cmd-2" type="button">
+          <span class="cmd-key">3</span>
+          <div class="cmd-info">
+            <strong id="cmd-name-2">IMPULSION</strong>
+            <small id="cmd-tag-2">Contre : Blindage</small>
+          </div>
+        </button>
+        <div class="cmd-row-secondary">
+          <button class="cmd-guard" id="cmd-guard" type="button">
+            <span>SHIFT</span> GARDE
+          </button>
+          <button class="cmd-rupture" id="cmd-rupture" type="button" disabled>
+            <span>R</span> RUPTURE
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Right: Hero Status Card -->
+      <div class="hero-card">
+        <img id="hud-hero-portrait" src="assets/art/p0.webp" alt="" />
+        <div class="hero-stats">
+          <div class="hero-name-row">
+            <strong id="hud-hero-name">KAÏ</strong>
+            <span id="hud-combo-badge" class="combo-badge hidden"
+              >COMBO x2</span
+            >
+          </div>
+          <div class="stat-line">
+            <small>PV</small>
+            <div class="bar-track">
+              <div class="bar-fill hp-fill" id="hero-hp-fill"></div>
+              <span class="bar-label" id="hero-hp-text">120 / 120</span>
+            </div>
+          </div>
+          <div class="stat-line">
+            <small>ATB</small>
+            <div class="bar-track small-track">
+              <div class="bar-fill atb-fill" id="hero-atb-fill"></div>
+            </div>
+          </div>
+          <div class="stat-line">
+            <small>RUPT</small>
+            <div class="bar-track small-track">
+              <div class="bar-fill rupt-fill" id="hero-rupt-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat Result Modal -->
+      <div id="combat-result" class="hidden">
+        <div class="result-card">
+          <div class="result-kicker" id="result-kicker">FAILLE REFERMÉE</div>
+          <h2 id="result-title">VICTOIRE !</h2>
+          <p id="result-desc"></p>
+          <div class="result-actions">
+            <button id="btn-result-next" class="cta-primary" type="button">
+              CHAPITRE SUIVANT →
+            </button>
+            <button id="btn-result-campus" class="cta-secondary" type="button">
+              RETOUR AU CAMPUS 3D
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
