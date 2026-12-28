@@ -1,7 +1,15 @@
 import * as THREE from "three";
 import { HeroConfig, TIME_SLOTS, TimeSlot, ZoneId } from "../game/data";
 import { CharacterRig, createCharacterRig } from "./character";
-import { createCampusFloorTextures } from "./textures";
+import {
+  createAcademyBannerTexture,
+  createBookshelfTexture,
+  createCampusFloorTextures,
+  createHologramBoardTexture,
+  createMarbleColumnTextures,
+  createSunlitWindowTexture,
+  createWoodParquetTextures,
+} from "./textures";
 
 export interface ZoneInteractable {
   id: string;
@@ -24,7 +32,7 @@ interface Obstacle {
 export class CampusWorld {
   public readonly group = new THREE.Group();
   public player: CharacterRig;
-  public playerPos = new THREE.Vector3(0, 0, 8);
+  public playerPos = new THREE.Vector3(0, 0, 8.5);
   public playerYaw = Math.PI;
   public cameraYaw = 0;
   public cameraPitch = 0.34;
@@ -46,14 +54,14 @@ export class CampusWorld {
     hideout: [],
   };
   private zoneBounds: Record<ZoneId, number> = {
-    plaza: 22.8,
-    school: 11.2,
-    hideout: 11.2,
+    plaza: 22.4,
+    school: 10.6,
+    hideout: 11.4,
   };
   private zoneSpawns: Record<ZoneId, THREE.Vector3> = {
     plaza: new THREE.Vector3(0, 0, 8.5),
-    school: new THREE.Vector3(0, 0, 7.2),
-    hideout: new THREE.Vector3(0, 0, 7.2),
+    school: new THREE.Vector3(0, 0, 4.2),
+    hideout: new THREE.Vector3(0, 0, 6.2),
   };
 
   private sunDir: THREE.DirectionalLight;
@@ -65,11 +73,10 @@ export class CampusWorld {
   private particles: THREE.Points;
 
   constructor(hero: HeroConfig) {
-    // Shared dynamic lighting (updates with Morning / Afternoon / Evening!)
-    this.hemi = new THREE.HemisphereLight(0xbbe6ff, 0x8c6d53, 1.35);
+    this.hemi = new THREE.HemisphereLight(0xcbe8ff, 0x7c5f48, 1.3);
     this.group.add(this.hemi);
 
-    this.sunDir = new THREE.DirectionalLight(0xfff5e4, 2.0);
+    this.sunDir = new THREE.DirectionalLight(0xfff5e4, 1.9);
     this.sunDir.position.set(18, 32, 16);
     this.sunDir.castShadow = true;
     this.sunDir.shadow.mapSize.set(1024, 1024);
@@ -82,9 +89,8 @@ export class CampusWorld {
 
     const texLoader = new THREE.TextureLoader();
 
-    // Build all 3 3D zones
     this.buildPlaza(texLoader);
-    this.buildSchool(texLoader);
+    this.buildSchool();
     this.buildHideout(texLoader);
 
     this.group.add(
@@ -93,8 +99,8 @@ export class CampusWorld {
       this.zoneGroups.hideout,
     );
 
-    // Floating ambient particles
-    const count = 180;
+    // Floating sunlit dust & cyan data-mote particles
+    const count = 160;
     const posArr = new Float32Array(count * 3);
     const colArr = new Float32Array(count * 3);
     const c1 = new THREE.Color(0x00f5d4);
@@ -103,7 +109,7 @@ export class CampusWorld {
       const rad = 2 + Math.random() * 20;
       const a = Math.random() * Math.PI * 2;
       posArr[i * 3] = Math.cos(a) * rad;
-      posArr[i * 3 + 1] = 0.5 + Math.random() * 11;
+      posArr[i * 3 + 1] = 0.5 + Math.random() * 10;
       posArr[i * 3 + 2] = Math.sin(a) * rad;
       const col = Math.random() > 0.45 ? c1 : c2;
       colArr[i * 3] = col.r;
@@ -116,24 +122,113 @@ export class CampusWorld {
     this.particles = new THREE.Points(
       pGeo,
       new THREE.PointsMaterial({
-        size: 0.18,
+        size: 0.16,
         vertexColors: true,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
       }),
     );
     this.group.add(this.particles);
 
-    // Player character
     this.player = createCharacterRig(hero.preset);
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);
 
-    this.heroLight = new THREE.PointLight(hero.accentColor, 3.2, 9);
+    this.heroLight = new THREE.PointLight(hero.accentColor, 2.5, 9);
     this.group.add(this.heroLight);
 
     this.setZone("plaza");
+  }
+
+  private buildDetailedTree(
+    parent: THREE.Group,
+    x: number,
+    z: number,
+    marbleMat: THREE.Material,
+  ) {
+    const tree = new THREE.Group();
+    tree.position.set(x, 0, z);
+
+    // Carved octagonal marble planter with dark soil
+    const planter = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.45, 1.55, 0.55, 8),
+      marbleMat,
+    );
+    planter.position.y = 0.275;
+    planter.castShadow = true;
+    planter.receiveShadow = true;
+    tree.add(planter);
+
+    const rim = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.56, 1.56, 0.12, 8),
+      marbleMat,
+    );
+    rim.position.y = 0.56;
+    tree.add(rim);
+
+    const soil = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.3, 1.3, 0.08, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.95 }),
+    );
+    soil.position.y = 0.56;
+    tree.add(soil);
+
+    // Sculpted bark trunk + 3 branches
+    const barkMat = new THREE.MeshStandardMaterial({
+      color: 0x543624,
+      roughness: 0.9,
+    });
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.3, 2.1, 8),
+      barkMat,
+    );
+    trunk.position.y = 1.55;
+    trunk.castShadow = true;
+    tree.add(trunk);
+
+    const foliageMats = [
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.72 }),
+      new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.7 }),
+    ];
+
+    // Multi-layered lush anime tree crown (9 sculpted foliage puffs — zero ugly single sphere!)
+    const puffs: [number, number, number, number, number][] = [
+      [0, 3.1, 0, 1.15, 0],
+      [-0.85, 2.75, 0.45, 0.92, 1],
+      [0.85, 2.8, 0.35, 0.95, 1],
+      [0.15, 2.85, -0.85, 0.95, 0],
+      [-0.65, 2.9, -0.65, 0.85, 2],
+      [0.6, 3.45, -0.15, 0.85, 2],
+      [-0.45, 3.55, 0.35, 0.82, 1],
+      [0.05, 3.9, 0.05, 0.72, 2],
+    ];
+    puffs.forEach(([px, py, pz, r, mIdx]) => {
+      const puff = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(r, 1),
+        foliageMats[mIdx],
+      );
+      puff.position.set(px, py, pz);
+      puff.scale.set(1.12, 0.84, 1.08);
+      puff.castShadow = true;
+      tree.add(puff);
+    });
+
+    // Subtle blue/white hydrangea flower clusters around planter base
+    const flowerMat = new THREE.MeshStandardMaterial({
+      color: 0x60a5fa,
+      emissive: 0x2563eb,
+      emissiveIntensity: 0.25,
+    });
+    for (let f = 0; f < 5; f++) {
+      const a = (f / 5) * Math.PI * 2;
+      const fl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), flowerMat);
+      fl.position.set(Math.cos(a) * 0.85, 0.74, Math.sin(a) * 0.85);
+      tree.add(fl);
+    }
+
+    parent.add(tree);
   }
 
   private buildPlaza(texLoader: THREE.TextureLoader) {
@@ -141,21 +236,21 @@ export class CampusWorld {
     const obs = this.zoneObstacles.plaza;
     const inter = this.zoneInteractables.plaza;
 
-    // Panoramic b0.webp Academy Dome
+    // Distant horizon sky dome (radius 110 so it feels expansive and atmospheric!)
     const skyTex = texLoader.load("assets/art/b0.webp");
     skyTex.colorSpace = THREE.SRGBColorSpace;
     skyTex.wrapS = THREE.RepeatWrapping;
     skyTex.repeat.set(2, 1);
 
     const panorama = new THREE.Mesh(
-      new THREE.CylinderGeometry(80, 80, 52, 40, 1, true),
+      new THREE.CylinderGeometry(110, 110, 68, 48, 1, true),
       new THREE.MeshBasicMaterial({
         map: skyTex,
         side: THREE.BackSide,
         fog: false,
       }),
     );
-    panorama.position.y = 18;
+    panorama.position.y = 22;
     g.add(panorama);
 
     const floorTex = createCampusFloorTextures();
@@ -167,54 +262,76 @@ export class CampusWorld {
         bumpScale: 0.08,
         emissive: 0xffffff,
         emissiveMap: floorTex.emissiveMap,
-        emissiveIntensity: 0.65,
-        roughness: 0.42,
-        metalness: 0.18,
+        emissiveIntensity: 0.55,
+        roughness: 0.44,
+        metalness: 0.16,
       }),
     );
     floor.position.y = -0.5;
     floor.receiveShadow = true;
     g.add(floor);
 
+    const marbleTex = createMarbleColumnTextures();
     const marbleMat = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
-      roughness: 0.35,
+      map: marbleTex.map,
+      bumpMap: marbleTex.bumpMap,
+      bumpScale: 0.09,
+      roughness: 0.36,
       metalness: 0.12,
     });
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      roughness: 0.25,
-      metalness: 0.75,
+    const cleanMarbleMat = new THREE.MeshStandardMaterial({
+      color: 0xf4efe6,
+      roughness: 0.35,
+      metalness: 0.1,
     });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xeab308,
+      roughness: 0.25,
+      metalness: 0.78,
+    });
+    const bannerTex = createAcademyBannerTexture();
     const bannerMat = new THREE.MeshStandardMaterial({
-      color: 0xea580c,
-      emissive: 0x9a3412,
-      emissiveIntensity: 0.25,
+      map: bannerTex,
+      roughness: 0.55,
       side: THREE.DoubleSide,
     });
 
-    // Central Training Crystal
-    const centerBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.0, 2.5, 0.85, 8),
+    // Central Academy Armillary Monolith (stepped marble + spinning gold astrolabe rings!)
+    const step1 = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.7, 3.0, 0.35, 8),
+      cleanMarbleMat,
+    );
+    step1.position.y = 0.175;
+    step1.receiveShadow = true;
+    g.add(step1);
+
+    const step2 = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.9, 2.2, 0.65, 8),
       marbleMat,
     );
-    centerBase.position.y = 0.425;
-    centerBase.castShadow = true;
-    g.add(centerBase);
-    obs.push({ x: 0, z: 0, r: 2.7 });
+    step2.position.y = 0.67;
+    step2.castShadow = true;
+    g.add(step2);
+    obs.push({ x: 0, z: 0, r: 2.9 });
 
+    const armillary = new THREE.Group();
+    armillary.position.y = 2.85;
     const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.1, 0),
+      new THREE.OctahedronGeometry(0.85, 0),
       new THREE.MeshStandardMaterial({
         color: 0x00f5d4,
-        emissive: 0x00c2ff,
-        emissiveIntensity: 1.6,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 1.5,
         roughness: 0.1,
       }),
     );
-    crystal.position.y = 2.8;
-    g.add(crystal);
-    this.animatedSpinners.push(crystal);
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 32), goldMat);
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.05, 8, 32), goldMat);
+    ringB.rotation.x = Math.PI / 3;
+    ringB.rotation.y = Math.PI / 4;
+    armillary.add(crystal, ringA, ringB);
+    g.add(armillary);
+    this.animatedSpinners.push(armillary);
 
     inter.push({
       id: "plaza-train",
@@ -223,80 +340,112 @@ export class CampusWorld {
       label: "CRISTAL D'ENTRAÎNEMENT",
       sublabel: "S'entraîner (+10 PV & +4 ATQ · Passe le temps)",
       position: new THREE.Vector3(0, 3.2, 0),
-      radius: 4.0,
+      radius: 4.1,
       accentHex: "#00f5d4",
     });
 
-    // Colonnade + Banners + Trees
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3d2e });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e });
+    // Fluted Classical Columns + Crested Banners + Lamp Posts + Lush Trees
+    const lampMetal = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.35,
+      metalness: 0.75,
+    });
+    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
       if (Math.abs(Math.sin(ang)) < 0.28 && Math.cos(ang) < -0.5) continue;
       const px = Math.sin(ang) * 23.2;
       const pz = Math.cos(ang) * 23.2;
 
+      // Pedestal base
+      const ped = new THREE.Mesh(
+        new THREE.BoxGeometry(1.9, 0.85, 1.9),
+        cleanMarbleMat,
+      );
+      ped.position.set(px, 0.425, pz);
+      ped.lookAt(0, 0.425, 0);
+      g.add(ped);
+
+      // Fluted cylindrical column shaft
       const col = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 9.0, 1.4),
+        new THREE.CylinderGeometry(0.68, 0.78, 8.2, 16),
         marbleMat,
       );
-      col.position.set(px, 4.5, pz);
-      col.lookAt(0, 4.5, 0);
+      col.position.set(px, 4.9, pz);
+      col.castShadow = true;
+      col.receiveShadow = true;
       g.add(col);
-      obs.push({ x: px, z: pz, r: 1.3 });
+      obs.push({ x: px, z: pz, r: 1.35 });
 
+      // Ornate gold & marble capital
       const cap = new THREE.Mesh(
-        new THREE.BoxGeometry(1.8, 0.4, 1.8),
+        new THREE.BoxGeometry(1.95, 0.5, 1.95),
         goldMat,
       );
-      cap.position.set(px, 9.1, pz);
-      cap.lookAt(0, 9.1, 0);
+      cap.position.set(px, 9.2, pz);
+      cap.lookAt(0, 9.2, 0);
       g.add(cap);
 
+      // Crested Academy Silk Banner
       const banner = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.95, 3.6),
+        new THREE.PlaneGeometry(1.15, 3.8),
         bannerMat,
       );
-      banner.position.set(Math.sin(ang) * 22.3, 6.0, Math.cos(ang) * 22.3);
-      banner.lookAt(0, 6.0, 0);
+      banner.position.set(Math.sin(ang) * 22.1, 5.9, Math.cos(ang) * 22.1);
+      banner.lookAt(0, 5.9, 0);
       g.add(banner);
 
-      if (i % 2 === 0) {
-        const tAng = ang + Math.PI / 12;
-        const tx = Math.sin(tAng) * 18.2;
-        const tz = Math.cos(tAng) * 18.2;
-        if (Math.abs(tx) > 5 || tz > -8) {
-          const trunk = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.24, 0.34, 2.4, 7),
-            trunkMat,
+      // Alternating Lush Trees & Academy Streetlamp Lanterns
+      const tAng = ang + Math.PI / 12;
+      const tx = Math.sin(tAng) * 18.6;
+      const tz = Math.cos(tAng) * 18.6;
+      if (Math.abs(tx) > 5.5 || tz > -8) {
+        if (i % 2 === 0) {
+          this.buildDetailedTree(g, tx, tz, cleanMarbleMat);
+          obs.push({ x: tx, z: tz, r: 1.55 });
+        } else {
+          // Wrought-iron Academy lamp post
+          const pole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.14, 4.2, 8),
+            lampMetal,
           );
-          trunk.position.set(tx, 1.2, tz);
-          g.add(trunk);
-          const canopy = new THREE.Mesh(
-            new THREE.IcosahedronGeometry(1.6, 1),
-            leafMat,
+          pole.position.set(tx, 2.1, tz);
+          g.add(pole);
+          const lantern = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.32, 0),
+            lampGlow,
           );
-          canopy.position.set(tx, 3.0, tz);
-          g.add(canopy);
-          obs.push({ x: tx, z: tz, r: 1.4 });
+          lantern.position.set(tx, 4.4, tz);
+          g.add(lantern);
+          obs.push({ x: tx, z: tz, r: 0.65 });
         }
       }
     }
 
-    // West Portal: L'ÉCOLE (Salle de Classe)
+    // Perimeter Marble Balustrade Ring
+    const balus = new THREE.Mesh(
+      new THREE.TorusGeometry(24.6, 0.22, 8, 64),
+      cleanMarbleMat,
+    );
+    balus.rotation.x = Math.PI / 2;
+    balus.position.y = 1.15;
+    g.add(balus);
+
+    // West Arch: L'ÉCOLE (Salle de Classe)
     this.addZoneArch(g, -14.5, 0, Math.PI / 2, 0x38bdf8);
     inter.push({
       id: "door-school",
       kind: "travel",
       targetZone: "school",
       label: "🏫 ALLER À L'ÉCOLE",
-      sublabel: "Salle de classe · Suivre les cours (+ATQ)",
+      sublabel: "Vrais cours de dev avec Strategia (+ATQ)",
       position: new THREE.Vector3(-14.5, 3.2, 0),
       radius: 4.2,
       accentHex: "#38bdf8",
     });
 
-    // East Portal: TERRASSE / REPAIRE
+    // East Arch: TERRASSE / REPAIRE
     this.addZoneArch(g, 14.5, 0, -Math.PI / 2, 0xffb703);
     inter.push({
       id: "door-hideout",
@@ -314,7 +463,7 @@ export class CampusWorld {
     const portalMat = new THREE.MeshStandardMaterial({
       color: 0xff2a6d,
       emissive: 0xff1e56,
-      emissiveIntensity: 2.5,
+      emissiveIntensity: 2.4,
       roughness: 0.15,
     });
     for (let i = 0; i < 3; i++) {
@@ -349,105 +498,254 @@ export class CampusWorld {
     });
   }
 
-  private buildSchool(texLoader: THREE.TextureLoader) {
+  private buildSchool() {
     const g = this.zoneGroups.school;
     const obs = this.zoneObstacles.school;
     const inter = this.zoneInteractables.school;
 
-    // Classroom panoramic backdrop using b1.webp
-    const schoolTex = texLoader.load("assets/art/b1.webp");
-    schoolTex.colorSpace = THREE.SRGBColorSpace;
-    const dome = new THREE.Mesh(
-      new THREE.CylinderGeometry(36, 36, 26, 32, 1, true),
-      new THREE.MeshBasicMaterial({
-        map: schoolTex,
-        side: THREE.BackSide,
-        fog: false,
-      }),
-    );
-    dome.position.y = 8;
-    dome.rotation.y = Math.PI * 0.5;
-    g.add(dome);
-
-    // Polished warm wood classroom floor
+    // Warm sunlit polished wood parquet floor
+    const parquet = createWoodParquetTextures(false);
     const woodFloor = new THREE.Mesh(
       new THREE.BoxGeometry(24, 0.8, 22),
       new THREE.MeshStandardMaterial({
-        color: 0x8a5a36,
-        roughness: 0.32,
-        metalness: 0.15,
+        map: parquet.map,
+        bumpMap: parquet.bumpMap,
+        bumpScale: 0.05,
+        roughness: 0.34,
+        metalness: 0.12,
       }),
     );
     woodFloor.position.y = -0.4;
     woodFloor.receiveShadow = true;
     g.add(woodFloor);
 
-    // Glowing Holographic Chalkboard at front (z = -9.5)
+    // Architectural Walls & Vaulted Ceiling (crisp interior matching b1.webp!)
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xe8e2d5,
+      roughness: 0.65,
+    });
+    const wainscotMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.5,
+      metalness: 0.25,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xeab308,
+      roughness: 0.28,
+      metalness: 0.72,
+    });
+
+    // Front wall (behind holographic chalkboard) & Back wall
+    [-10.6, 10.8].forEach((wz) => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(24, 8.6, 0.5), wallMat);
+      wall.position.set(0, 4.3, wz);
+      wall.receiveShadow = true;
+      g.add(wall);
+
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(24, 1.3, 0.58),
+        wainscotMat,
+      );
+      trim.position.set(0, 0.65, wz);
+      g.add(trim);
+    });
+
+    // Left wall: Bookshelves packed with colorful books + Academy banners
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 8.6, 22), wallMat);
+    leftWall.position.set(-11.8, 4.3, 0);
+    g.add(leftWall);
+
+    const shelfTex = createBookshelfTexture();
+    const shelfMat = new THREE.MeshStandardMaterial({
+      map: shelfTex,
+      roughness: 0.6,
+    });
+    [-5.5, 0, 5.5].forEach((sz) => {
+      const bookcase = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 5.4, 4.2),
+        shelfMat,
+      );
+      bookcase.position.set(-11.1, 2.7, sz);
+      bookcase.castShadow = true;
+      g.add(bookcase);
+    });
+
+    // Right wall: Giant Sunlit Academy Glass Windows flooding the classroom with daylight!
+    const winTex = createSunlitWindowTexture();
+    const winMat = new THREE.MeshStandardMaterial({
+      map: winTex,
+      emissive: 0xbae6fd,
+      emissiveMap: winTex,
+      emissiveIntensity: 0.55,
+      roughness: 0.15,
+    });
+    const rightWall = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 8.6, 22),
+      wainscotMat,
+    );
+    rightWall.position.set(11.8, 4.3, 0);
+    g.add(rightWall);
+
+    [-6, 0, 6].forEach((wz) => {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 6.2), winMat);
+      win.rotation.y = -Math.PI / 2;
+      win.position.set(11.55, 4.3, wz);
+      g.add(win);
+    });
+
+    // Ceiling & Golden Halo Chandelier Rings (from b1.webp!)
+    const ceiling = new THREE.Mesh(
+      new THREE.BoxGeometry(24, 0.5, 22),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }),
+    );
+    ceiling.position.y = 8.6;
+    g.add(ceiling);
+
+    [2.6, 3.8].forEach((r, idx) => {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(r, 0.08, 8, 36),
+        goldMat,
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, 7.2 - idx * 0.35, -1);
+      g.add(halo);
+    });
+    const roomLight = new THREE.PointLight(0xfff7ed, 6.5, 26);
+    roomLight.position.set(2, 6.5, -1);
+    g.add(roomLight);
+
+    // Giant Holographic Dev Blueprint Chalkboard (matching b1.webp!)
     const boardFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(11.5, 4.4, 0.35),
+      new THREE.BoxGeometry(12.2, 4.5, 0.35),
       new THREE.MeshStandardMaterial({
         color: 0x1e293b,
-        roughness: 0.4,
-        metalness: 0.6,
+        roughness: 0.35,
+        metalness: 0.7,
       }),
     );
-    boardFrame.position.set(0, 3.2, -9.8);
+    boardFrame.position.set(0, 3.4, -10.2);
     g.add(boardFrame);
 
+    const holoTex = createHologramBoardTexture();
     const boardScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(10.8, 3.8),
+      new THREE.PlaneGeometry(11.5, 3.9),
       new THREE.MeshStandardMaterial({
-        color: 0x083344,
-        emissive: 0x06b6d4,
-        emissiveIntensity: 0.85,
+        map: holoTex,
+        emissive: 0xffffff,
+        emissiveMap: holoTex,
+        emissiveIntensity: 0.75,
+        roughness: 0.2,
       }),
     );
-    boardScreen.position.set(0, 3.2, -9.6);
+    boardScreen.position.set(0, 3.4, -9.98);
     g.add(boardScreen);
 
-    // Teacher's Desk
-    const deskMat = new THREE.MeshStandardMaterial({
-      color: 0x6b4423,
-      roughness: 0.45,
+    // Academy Banners flanking chalkboard
+    const bannerMat = new THREE.MeshStandardMaterial({
+      map: createAcademyBannerTexture(),
+      side: THREE.DoubleSide,
     });
-    const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      metalness: 0.65,
+    [-7.6, 7.6].forEach((bx) => {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3.6), bannerMat);
+      b.position.set(bx, 4.6, -10.25);
+      g.add(b);
+    });
+
+    // Teacher's Podium Desk with Holographic City/Code Projector
+    const deskWood = new THREE.MeshStandardMaterial({
+      color: 0x784824,
+      roughness: 0.42,
+    });
+    const darkMetal = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.7,
       roughness: 0.3,
     });
+    const cyanLed = new THREE.MeshBasicMaterial({ color: 0x22e6f5 });
+
     const teacherDesk = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 1.05, 1.3),
-      deskMat,
+      new THREE.BoxGeometry(3.4, 1.05, 1.35),
+      deskWood,
     );
     teacherDesk.position.set(0, 0.525, -6.4);
     teacherDesk.castShadow = true;
     g.add(teacherDesk);
-    obs.push({ x: 0, z: -6.4, r: 1.7 });
+    obs.push({ x: 0, z: -6.4, r: 1.8 });
 
-    // Student Desks (2 side columns leaving wide center aisle for easy movement!)
-    [-6.2, -3.4, 3.4, 6.2].forEach((dx) => {
+    const deskGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(3.44, 0.06, 1.38),
+      cyanLed,
+    );
+    deskGlow.position.set(0, 0.96, -6.4);
+    g.add(deskGlow);
+
+    // Detailed Student Desks (wood top + blue LED edge + metal legs + chair + open notebook!)
+    const notebookMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc });
+    [-6.6, -3.5, 3.5, 6.6].forEach((dx) => {
       [-2.2, 1.4, 4.8].forEach((dz) => {
-        const top = new THREE.Mesh(
-          new THREE.BoxGeometry(1.5, 0.12, 1.0),
-          deskMat,
-        );
-        top.position.set(dx, 0.9, dz);
-        top.castShadow = true;
-        g.add(top);
+        const deskGroup = new THREE.Group();
+        deskGroup.position.set(dx, 0, dz);
 
-        const base = new THREE.Mesh(
-          new THREE.BoxGeometry(1.3, 0.85, 0.8),
-          metalMat,
+        const top = new THREE.Mesh(
+          new THREE.BoxGeometry(1.65, 0.1, 1.05),
+          deskWood,
         );
-        base.position.set(dx, 0.425, dz);
-        g.add(base);
-        obs.push({ x: dx, z: dz, r: 1.05 });
+        top.position.y = 0.88;
+        top.castShadow = true;
+        deskGroup.add(top);
+
+        const trim = new THREE.Mesh(
+          new THREE.BoxGeometry(1.68, 0.035, 1.08),
+          cyanLed,
+        );
+        trim.position.y = 0.82;
+        deskGroup.add(trim);
+
+        // 4 slender legs
+        [
+          [-0.7, -0.42],
+          [0.7, -0.42],
+          [-0.7, 0.42],
+          [0.7, 0.42],
+        ].forEach(([lx, lz]) => {
+          const leg = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 0.84, 0.08),
+            darkMetal,
+          );
+          leg.position.set(lx, 0.42, lz);
+          deskGroup.add(leg);
+        });
+
+        // Open notebook on desk
+        const book = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.04, 0.3),
+          notebookMat,
+        );
+        book.position.set(-0.22, 0.95, 0.05);
+        book.rotation.y = 0.12;
+        deskGroup.add(book);
+
+        // Chair tucked behind desk
+        const seat = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.08, 0.58),
+          deskWood,
+        );
+        seat.position.set(0, 0.48, 0.68);
+        const back = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.52, 0.08),
+          deskWood,
+        );
+        back.position.set(0, 0.76, 0.95);
+        deskGroup.add(seat, back);
+
+        g.add(deskGroup);
+        obs.push({ x: dx, z: dz, r: 1.15 });
       });
     });
 
-    // Professeure Strategia standing at the front
+    // Professeure Strategia standing in front of her desk
     const strategia = createCharacterRig("strategia", true);
-    strategia.root.position.set(0, 0, -7.8);
+    strategia.root.position.set(0, 0, -7.85);
     strategia.root.rotation.y = 0;
     g.add(strategia.root);
     this.npcRigs.push(strategia);
@@ -456,22 +754,22 @@ export class CampusWorld {
       id: "school-class",
       kind: "activity",
       activityId: "class",
-      label: "📚 SUIVRE LE COURS (STRATEGIA)",
-      sublabel: "Augmente ton ATQ (+8) · Passe le temps",
+      label: "📚 SUIVRE LE COURS DE DEV",
+      sublabel: "Leçon interactive + Question de classe (+12 ATQ)",
       position: new THREE.Vector3(0, 2.6, -6.4),
-      radius: 4.2,
+      radius: 4.3,
       accentHex: "#00f5d4",
     });
 
-    // Exit door back to Plaza
-    this.addZoneArch(g, 0, 10.2, 0, 0xf59e0b);
+    // Exit Arch back to Plaza
+    this.addZoneArch(g, 0, 9.9, 0, 0xf59e0b);
     inter.push({
       id: "school-exit",
       kind: "travel",
       targetZone: "plaza",
       label: "← RETOUR PLACE CENTRALE",
-      sublabel: "Sortir de l'École",
-      position: new THREE.Vector3(0, 3.0, 9.6),
+      sublabel: "Sortir de la salle de classe",
+      position: new THREE.Vector3(0, 3.0, 9.4),
       radius: 3.6,
       accentHex: "#f59e0b",
     });
@@ -482,104 +780,239 @@ export class CampusWorld {
     const obs = this.zoneObstacles.hideout;
     const inter = this.zoneInteractables.hideout;
 
-    // Sunset Rooftop Café panorama using b2.webp
+    // Far golden sunset ocean panorama using b2.webp
     const cafeTex = texLoader.load("assets/art/b2.webp");
     cafeTex.colorSpace = THREE.SRGBColorSpace;
     const dome = new THREE.Mesh(
-      new THREE.CylinderGeometry(42, 42, 30, 32, 1, true),
+      new THREE.CylinderGeometry(86, 86, 56, 40, 1, true),
       new THREE.MeshBasicMaterial({
         map: cafeTex,
         side: THREE.BackSide,
         fog: false,
       }),
     );
-    dome.position.y = 10;
+    dome.position.y = 18;
     dome.rotation.y = Math.PI * 0.5;
     g.add(dome);
 
-    // Warm sunset wooden rooftop terrace floor
+    // Rich Wooden Rooftop Terrace Deck Floor
+    const deckTex = createWoodParquetTextures(true);
     const deck = new THREE.Mesh(
-      new THREE.CylinderGeometry(13, 13.5, 0.8, 24),
+      new THREE.CylinderGeometry(13.2, 13.8, 0.9, 32),
       new THREE.MeshStandardMaterial({
-        color: 0x7c4a2d,
-        roughness: 0.45,
-        metalness: 0.1,
+        map: deckTex.map,
+        bumpMap: deckTex.bumpMap,
+        bumpScale: 0.06,
+        roughness: 0.52,
+        metalness: 0.08,
       }),
     );
-    deck.position.y = -0.4;
+    deck.position.y = -0.45;
     deck.receiveShadow = true;
     g.add(deck);
 
-    // Warm hanging string lights overhead
+    // Wrought-iron Terrace Perimeter Railings + Posts
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.35,
+      metalness: 0.8,
+    });
+    const topRail = new THREE.Mesh(
+      new THREE.TorusGeometry(12.8, 0.075, 8, 48),
+      ironMat,
+    );
+    topRail.rotation.x = Math.PI / 2;
+    topRail.position.y = 1.1;
+    const midRail = new THREE.Mesh(
+      new THREE.TorusGeometry(12.8, 0.045, 6, 48),
+      ironMat,
+    );
+    midRail.rotation.x = Math.PI / 2;
+    midRail.position.y = 0.6;
+    g.add(topRail, midRail);
+
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.06, 1.15, 6),
+        ironMat,
+      );
+      post.position.set(Math.cos(a) * 12.8, 0.575, Math.sin(a) * 12.8);
+      g.add(post);
+    }
+
+    // Café Conservatory Glass Façade along back-left (matching b2.webp!)
+    const winTex = createSunlitWindowTexture();
+    const conservatory = new THREE.Mesh(
+      new THREE.BoxGeometry(8.5, 5.2, 0.45),
+      new THREE.MeshStandardMaterial({
+        map: winTex,
+        emissive: 0xffb703,
+        emissiveMap: winTex,
+        emissiveIntensity: 0.35,
+        roughness: 0.2,
+      }),
+    );
+    conservatory.position.set(-7.5, 2.6, -7.8);
+    conservatory.rotation.y = 0.52;
+    g.add(conservatory);
+
+    // Warm Hanging Edison String Lights overhead
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    for (let i = -4; i <= 4; i++) {
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), bulbMat);
-      bulb.position.set(i * 2.1, 4.6 - Math.cos(i * 0.35) * 0.4, -2.5);
+    for (let i = -5; i <= 5; i++) {
+      const bx = i * 1.9;
+      const by = 4.65 - Math.cos(i * 0.28) * 0.55;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), bulbMat);
+      bulb.position.set(bx, by, -3.2);
       g.add(bulb);
     }
-    const cafeLight = new THREE.PointLight(0xffb703, 8, 22);
-    cafeLight.position.set(0, 4.5, -2);
+    const cafeLight = new THREE.PointLight(0xffb703, 7, 24);
+    cafeLight.position.set(0, 4.5, -2.5);
     g.add(cafeLight);
 
-    // Round Café Tables + Orange Parasols
-    const tableMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21 });
+    // Stone Planters with Hydrangeas (matching b2.webp!)
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xd6d3d1,
+      roughness: 0.7,
+    });
+    const bushMat = new THREE.MeshStandardMaterial({
+      color: 0x15803d,
+      roughness: 0.8,
+    });
+    const blueHydrangea = new THREE.MeshStandardMaterial({
+      color: 0x60a5fa,
+      roughness: 0.55,
+    });
+    const pinkHydrangea = new THREE.MeshStandardMaterial({
+      color: 0xf9a8d4,
+      roughness: 0.55,
+    });
+    [
+      [-9.5, 2.5],
+      [9.5, 2.5],
+      [-8.5, -5.5],
+      [8.5, -5.5],
+    ].forEach(([px, pz], idx) => {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.75, 1.2), stoneMat);
+      box.position.set(px, 0.375, pz);
+      g.add(box);
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 1), bushMat);
+      bush.scale.set(1.2, 0.75, 0.9);
+      bush.position.set(px, 0.95, pz);
+      g.add(bush);
+      for (let f = -1; f <= 1; f++) {
+        const fl = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.28, 0),
+          (idx + f) % 2 === 0 ? blueHydrangea : pinkHydrangea,
+        );
+        fl.position.set(px + f * 0.45, 1.25, pz + 0.12);
+        g.add(fl);
+      }
+      obs.push({ x: px, z: pz, r: 1.25 });
+    });
+
+    // Café Tables + Parasols + Iced Coffee Glasses + Laptop on Main Table!
+    const tableWood = new THREE.MeshStandardMaterial({
+      color: 0x6b3f24,
+      roughness: 0.4,
+    });
     const parasolMat = new THREE.MeshStandardMaterial({
       color: 0xea580c,
+      roughness: 0.55,
       side: THREE.DoubleSide,
     });
     const tableCoords = [
       { x: 0, z: -3.2, big: true },
-      { x: -6.2, z: -1.5, big: false },
-      { x: 6.2, z: -1.5, big: false },
+      { x: -6.4, z: -1.4, big: false },
+      { x: 6.4, z: -1.4, big: false },
     ];
     tableCoords.forEach((tc) => {
       const top = new THREE.Mesh(
-        new THREE.CylinderGeometry(tc.big ? 1.5 : 1.0, tc.big ? 1.5 : 1.0, 0.14, 16),
-        tableMat,
+        new THREE.CylinderGeometry(
+          tc.big ? 1.65 : 1.05,
+          tc.big ? 1.65 : 1.05,
+          0.14,
+          20,
+        ),
+        tableWood,
       );
       top.position.set(tc.x, 1.0, tc.z);
+      top.castShadow = true;
       g.add(top);
 
       const leg = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.2, 1.0, 8),
-        tableMat,
+        new THREE.CylinderGeometry(0.12, 0.22, 1.0, 10),
+        ironMat,
       );
       leg.position.set(tc.x, 0.5, tc.z);
       g.add(leg);
 
+      // 2 Iced coffee glasses on each table
+      [-0.45, 0.45].forEach((cx) => {
+        const cup = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.065, 0.22, 8),
+          new THREE.MeshStandardMaterial({
+            color: 0xc2783e,
+            roughness: 0.2,
+          }),
+        );
+        cup.position.set(tc.x + cx, 1.18, tc.z + 0.35);
+        g.add(cup);
+      });
+
       if (!tc.big) {
         const pole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.06, 0.06, 3.2, 6),
-          tableMat,
+          new THREE.CylinderGeometry(0.055, 0.055, 3.2, 6),
+          ironMat,
         );
         pole.position.set(tc.x, 2.1, tc.z);
         g.add(pole);
         const shade = new THREE.Mesh(
-          new THREE.ConeGeometry(2.1, 0.85, 8),
+          new THREE.ConeGeometry(2.25, 0.8, 12),
           parasolMat,
         );
         shade.position.set(tc.x, 3.8, tc.z);
         g.add(shade);
+      } else {
+        // Open Silver Laptop on Main Hideout Table (matching b2.webp!)
+        const laptopBase = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.04, 0.38),
+          new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7 }),
+        );
+        laptopBase.position.set(0.5, 1.09, -3.15);
+        laptopBase.rotation.y = -0.35;
+        g.add(laptopBase);
+        const laptopScreen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.36, 0.03),
+          new THREE.MeshStandardMaterial({
+            color: 0x0f172a,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 0.7,
+          }),
+        );
+        laptopScreen.position.set(0.44, 1.27, -3.32);
+        laptopScreen.rotation.set(-0.2, -0.35, 0);
+        g.add(laptopScreen);
       }
-      obs.push({ x: tc.x, z: tc.z, r: tc.big ? 1.8 : 1.3 });
+      obs.push({ x: tc.x, z: tc.z, r: tc.big ? 1.9 : 1.35 });
     });
 
-    // Holographic Dungeon Map floating on the main Hideout table!
+    // Floating Holographic Dungeon Beacon above the meeting table
     const holoMap = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.OctahedronGeometry(0.5, 0),
       new THREE.MeshStandardMaterial({
         color: 0xff2a6d,
         emissive: 0xff2a6d,
-        emissiveIntensity: 2.2,
+        emissiveIntensity: 2.0,
       }),
     );
-    holoMap.position.set(0, 1.85, -3.2);
+    holoMap.position.set(-0.2, 1.95, -3.2);
     g.add(holoMap);
     this.animatedSpinners.push(holoMap);
 
-    // Nox waiting by the café table
+    // Nox waiting at the café terrace
     const nox = createCharacterRig("nox", true);
-    nox.root.position.set(-2.6, 0, -4.4);
+    nox.root.position.set(-2.7, 0, -4.4);
     nox.root.rotation.y = 0.45;
     g.add(nox.root);
     this.npcRigs.push(nox);
@@ -590,8 +1023,8 @@ export class CampusWorld {
       activityId: "hangout",
       label: "☕ PASSER DU TEMPS AVEC NOX",
       sublabel: "Lien Social +1 · +20 PV Max & +20% Ultime",
-      position: new THREE.Vector3(-2.6, 2.4, -4.4),
-      radius: 3.4,
+      position: new THREE.Vector3(-2.7, 2.4, -4.4),
+      radius: 3.5,
       accentHex: "#ffb703",
     });
 
@@ -601,7 +1034,7 @@ export class CampusWorld {
       label: "🔥 LANCER LE DONJON (RÉUNION)",
       sublabel: "Infiltrer le Palais maintenant !",
       position: new THREE.Vector3(0, 2.6, -3.2),
-      radius: 3.4,
+      radius: 3.5,
       accentHex: "#ff2a6d",
     });
 
@@ -627,30 +1060,40 @@ export class CampusWorld {
     color: number,
   ) {
     const arch = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.35,
+      metalness: 0.25,
+    });
+    const glowMat = new THREE.MeshStandardMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 1.8,
+      emissiveIntensity: 1.6,
       roughness: 0.2,
     });
-    const pillarGeo = new THREE.BoxGeometry(0.32, 3.8, 0.32);
-    const left = new THREE.Mesh(pillarGeo, mat);
-    left.position.set(-1.5, 1.9, 0);
-    const right = new THREE.Mesh(pillarGeo, mat);
-    right.position.set(1.5, 1.9, 0);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.32, 0.36), mat);
-    top.position.set(0, 3.8, 0);
+    const pillarGeo = new THREE.BoxGeometry(0.4, 3.9, 0.4);
+    const left = new THREE.Mesh(pillarGeo, stoneMat);
+    left.position.set(-1.55, 1.95, 0);
+    const right = new THREE.Mesh(pillarGeo, stoneMat);
+    right.position.set(1.55, 1.95, 0);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.4, 0.46), stoneMat);
+    top.position.set(0, 3.95, 0);
+    const neonStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.1, 0.5),
+      glowMat,
+    );
+    neonStrip.position.set(0, 3.74, 0);
     const veil = new THREE.Mesh(
       new THREE.PlaneGeometry(2.7, 3.5),
       new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.16,
         side: THREE.DoubleSide,
       }),
     );
     veil.position.set(0, 1.8, 0);
-    arch.add(left, right, top, veil);
+    arch.add(left, right, top, neonStrip, veil);
     arch.position.set(x, 0, z);
     arch.rotation.y = rotY;
     parent.add(arch);
@@ -673,7 +1116,7 @@ export class CampusWorld {
     this.sunDir.intensity = cfg.lightIntensity;
     if (slot === 0) {
       this.sunDir.color.setHex(0xfff5e4);
-      this.hemi.color.setHex(0xbbe6ff);
+      this.hemi.color.setHex(0xcbe8ff);
     } else if (slot === 1) {
       this.sunDir.color.setHex(0xffb870);
       this.hemi.color.setHex(0xfde68a);
@@ -705,7 +1148,7 @@ export class CampusWorld {
     isTitleMode: boolean,
   ): ZoneInteractable | null {
     this.animatedSpinners.forEach((s, idx) => {
-      s.rotation.y = time * 1.2 + idx;
+      s.rotation.y = time * 1.1 + idx;
     });
 
     this.portalRings.forEach((r, idx) => {
@@ -721,14 +1164,13 @@ export class CampusWorld {
       "position",
     ) as THREE.BufferAttribute;
     for (let i = 0; i < pAttr.count; i++) {
-      let y = pAttr.getY(i) + dt * 0.4;
-      if (y > 12) y = 0.4;
+      let y = pAttr.getY(i) + dt * 0.35;
+      if (y > 11) y = 0.4;
       pAttr.setY(i, y);
     }
     pAttr.needsUpdate = true;
 
     if (isTitleMode) {
-      // Showcase the selected 3D anime character heroically on the right side of the Title Screen
       this.player.root.position.set(0, 0, 8.5);
       this.player.root.rotation.y = -0.22 + Math.sin(time * 0.5) * 0.22;
       this.player.updateAnim(dt, time, 0);
@@ -743,7 +1185,7 @@ export class CampusWorld {
       this.heroLight.position.set(-0.6, 2.2, 10.6);
       return null;
     }
-    this.heroLight.intensity = 3.2;
+    this.heroLight.intensity = 2.5;
 
     this.cameraYaw -= input.camTurn * dt * 2.2;
 
@@ -766,7 +1208,7 @@ export class CampusWorld {
       const bound = this.zoneBounds[this.currentZone];
       const inside =
         this.currentZone === "school"
-          ? Math.abs(nextX) < bound && Math.abs(nextZ) < 10.2
+          ? Math.abs(nextX) < bound && Math.abs(nextZ) < 9.6
           : Math.hypot(nextX, nextZ) < bound;
 
       if (inside) {
@@ -795,7 +1237,7 @@ export class CampusWorld {
     this.player.updateAnim(dt, time, speed);
     this.heroLight.position.set(this.playerPos.x, 2.2, this.playerPos.z);
 
-    const camDist = this.currentZone === "plaza" ? 7.4 : 6.2;
+    const camDist = this.currentZone === "plaza" ? 7.4 : 5.6;
     const desiredCamPos = new THREE.Vector3(
       this.playerPos.x +
         Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
@@ -803,6 +1245,11 @@ export class CampusWorld {
       this.playerPos.z +
         Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
     );
+    if (this.currentZone === "school") {
+      desiredCamPos.x = Math.max(-10.8, Math.min(10.8, desiredCamPos.x));
+      desiredCamPos.z = Math.max(-9.4, Math.min(9.8, desiredCamPos.z));
+      desiredCamPos.y = Math.min(7.5, desiredCamPos.y);
+    }
     camera.position.lerp(desiredCamPos, Math.min(1, dt * 8));
     camera.lookAt(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
 

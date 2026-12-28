@@ -35,6 +35,9 @@
     <div id="top-bar">
       <div class="brand-chip">DEVONA <span>3D</span></div>
       <div class="top-actions">
+        <button id="btn-notebook" class="pill-btn hidden" type="button">
+          📚 COURS
+        </button>
         <button id="btn-map" class="pill-btn accent-pill hidden" type="button">
           🗺️ CARTE
         </button>
@@ -51,15 +54,15 @@
         <div class="title-kicker">JRPG 3D · PLANNING &amp; DONJONS</div>
         <h1 class="title-logo">DEVONA</h1>
         <p class="title-sub">
-          Vis ta vie à l'Académie (École, Place, Repaire), gère ton planning et
-          infiltre les Donjons 3D !
+          Vis ta vie à l'Académie (École, Place, Repaire), suis de vrais cours
+          de dev et infiltre les Donjons 3D !
         </p>
 
         <div class="hero-selector" id="hero-selector"></div>
 
         <div class="title-cta-row">
           <button id="btn-start-campus" class="cta-primary" type="button">
-            JOUER (CAMPUS &amp; PLANNING) →
+            JOUER (CAMPUS &amp; COURS) →
           </button>
           <button id="btn-start-boss" class="cta-secondary" type="button">
             🔥 DONJON DIRECT
@@ -83,7 +86,7 @@
         <div class="cal-stats" id="cal-stats">
           <span>⚔️ ATQ +0</span>
           <span>❤️ PV +0</span>
-          <span>⭐ LIEN 0</span>
+          <span>📚 SAVOIR 0</span>
         </div>
       </div>
 
@@ -127,6 +130,75 @@
         <button id="dlg-close" class="cta-mini" type="button">OK</button>
       </div>
 
+      <!-- Persona 5 Interactive Dev Classroom Modal -->
+      <div id="lesson-modal" class="hidden">
+        <div class="lesson-card">
+          <div class="lesson-header">
+            <img src="assets/art/p3.webp" alt="Prof. Strategia" />
+            <div class="lesson-head-copy">
+              <div class="lesson-tag-row">
+                <span class="lesson-badge" id="lesson-tag">DESIGN PATTERN</span>
+                <span class="lesson-step-label" id="lesson-num">COURS 1 / 6</span>
+              </div>
+              <h2 id="lesson-title">Le Pattern Strategy</h2>
+            </div>
+            <button id="btn-lesson-close" class="pill-btn" type="button">✕</button>
+          </div>
+
+          <!-- Step 1: Real Dev Lesson + Code + Video -->
+          <div id="lesson-study-view">
+            <p class="lesson-summary" id="lesson-summary"></p>
+            <ul class="lesson-points" id="lesson-points"></ul>
+
+            <pre class="lesson-code"><code id="lesson-code"></code></pre>
+
+            <div class="lesson-takeaway">
+              <strong>💡 À RETENIR :</strong> <span id="lesson-takeaway"></span>
+            </div>
+
+            <div id="lesson-video-wrap" class="hidden">
+              <video id="lesson-video" controls playsinline></video>
+            </div>
+
+            <div class="lesson-footer">
+              <button id="btn-lesson-video" class="cta-secondary hidden" type="button">
+                🎬 VIDÉO DU COURS
+              </button>
+              <button id="btn-lesson-quiz" class="cta-primary" type="button">
+                PASSER À LA QUESTION EN CLASSE →
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 2: Persona 5 Classroom Question -->
+          <div id="lesson-quiz-view" class="hidden">
+            <div class="quiz-prompt" id="quiz-prompt"></div>
+            <div class="quiz-choices" id="quiz-choices"></div>
+            <div id="quiz-feedback" class="quiz-feedback hidden">
+              <strong id="quiz-result-title">EXCELLENT !</strong>
+              <p id="quiz-explanation"></p>
+              <button id="btn-lesson-finish" class="cta-primary" type="button">
+                VALIDER LE COURS →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Revision Notebook Modal (📚 COURS) -->
+      <div id="notebook-modal" class="hidden">
+        <div class="lesson-card">
+          <div class="map-header">
+            <div>
+              <div class="result-kicker">CARNET DE RÉVISION DEVONA</div>
+              <h2>TES COURS DE DEV</h2>
+            </div>
+            <button id="btn-notebook-close" class="pill-btn" type="button">✕</button>
+          </div>
+          <div id="notebook-list" class="notebook-list"></div>
+        </div>
+      </div>
+
       <!-- Persona 5 Fast-Travel Map Modal -->
       <div id="map-modal" class="hidden">
         <div class="map-card">
@@ -143,8 +215,8 @@
               <small>Campus extérieur · Entraînement (+PV / +ATQ)</small>
             </button>
             <button class="map-loc" data-zone="school" type="button">
-              <strong>🏫 L'ÉCOLE (CLASSE)</strong>
-              <small>Cours avec Strategia · Boost +8 ATQ</small>
+              <strong>🏫 L'ÉCOLE (COURS DEV)</strong>
+              <small>Strategy, Hexagone, SOLID, TDD · +12 ATQ</small>
             </button>
             <button class="map-loc" data-zone="hideout" type="button">
               <strong>☕ REPAIRE CAFÉ</strong>
