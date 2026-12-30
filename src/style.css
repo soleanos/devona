@@ -1688,3 +1688,214 @@ body {
     gap: 6px;
   }
 }
+
+/* 3D PLAZA TRAINING CHALLENGE HUD & DASH BUTTON */
+.touch-dash-btn {
+  font-family: var(--display);
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  padding: 10px 16px;
+  background: rgba(0, 245, 212, 0.2);
+  color: var(--cyan);
+  border: 2px solid var(--cyan);
+  transform: skewX(-10deg);
+  cursor: pointer;
+}
+
+#training-hud {
+  position: fixed;
+  top: max(56px, calc(env(safe-area-inset-top) + 44px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, 94vw);
+  pointer-events: none;
+}
+
+.training-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  width: 100%;
+  background: var(--panel-strong);
+  border-left: 5px solid var(--gold);
+  border-right: 5px solid var(--cyan);
+  padding: 8px 14px;
+  transform: skewX(-8deg);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+}
+
+.tr-stat {
+  text-align: center;
+}
+
+.tr-stat small {
+  display: block;
+  font-family: var(--display);
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.12em;
+}
+
+.tr-stat strong {
+  font-family: var(--display);
+  font-size: 24px;
+  color: #fff;
+}
+
+.rank-pill {
+  color: var(--gold) !important;
+}
+
+.training-event {
+  background: rgba(7, 10, 20, 0.84);
+  border: 1px solid rgba(0, 245, 212, 0.45);
+  padding: 5px 14px;
+  font-size: 13px;
+  color: #e0f2fe;
+  text-align: center;
+}
+
+#training-result {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(5, 8, 18, 0.82);
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(6px);
+}
+
+/* ACTION-JRPG COMBAT PAD & STAGGER BAR */
+.stagger-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.stagger-row small {
+  font-family: var(--display);
+  font-size: 12px;
+  color: var(--gold);
+  letter-spacing: 0.08em;
+}
+
+.stagger-fill {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.combat-hero-card {
+  top: max(56px, calc(env(safe-area-inset-top) + 44px)) !important;
+  left: 14px !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: 245px !important;
+  border-right: none;
+  border-left: 5px solid var(--cyan);
+}
+
+.combat-hero-card img {
+  width: 48px;
+  height: 56px;
+}
+
+.action-combat-pad {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: 18px;
+  z-index: 30;
+  width: min(350px, 56vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.action-main-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 8px;
+}
+
+.act-strike-btn,
+.act-dodge-btn {
+  font-family: var(--display);
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  padding: 12px 12px;
+  border: 2px solid #fff;
+  color: #fff;
+  transform: skewX(-10deg);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.act-strike-btn {
+  background: linear-gradient(120deg, #00c49a, #0ea5e9);
+  box-shadow: 0 6px 24px rgba(0, 245, 212, 0.45);
+}
+
+.act-dodge-btn {
+  background: linear-gradient(120deg, #f59e0b, #ff2a6d);
+  box-shadow: 0 6px 22px rgba(255, 42, 109, 0.45);
+}
+
+.act-strike-btn small,
+.act-dodge-btn small {
+  display: block;
+  font-family: var(--body);
+  font-size: 10.5px;
+  opacity: 0.9;
+  letter-spacing: 0;
+}
+
+.act-strike-btn:active,
+.act-dodge-btn:active {
+  transform: skewX(-10deg) scale(0.95);
+}
+
+.atb-skill-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.compact-cmd {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 8px;
+  gap: 2px;
+  transform: skewX(-8deg);
+}
+
+.compact-cmd strong {
+  font-family: var(--display);
+  font-size: 15px;
+}
+
+.compact-cmd small {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .combat-hero-card {
+    display: none;
+  }
+  .action-combat-pad {
+    width: 60vw;
+    right: 10px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .act-strike-btn,
+  .act-dodge-btn {
+    font-size: 16px;
+    padding: 10px 6px;
+  }
+}

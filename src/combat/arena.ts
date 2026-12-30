@@ -14,6 +14,7 @@ export interface CombatSnapshot {
   bossMaxHp: number;
   atb: number;
   rupture: number;
+  stagger: number;
   bossForm: number;
   bossCharge: number;
   guarding: boolean;
@@ -40,6 +41,18 @@ interface ActiveVfx {
   kind: "slash" | "bolt" | "ring" | "beam";
 }
 
+interface GroundHazard {
+  kind: "circle" | "ring";
+  mesh: THREE.Group;
+  fillMesh: THREE.Mesh;
+  x: number;
+  z: number;
+  radius: number;
+  age: number;
+  duration: number;
+  resolved: boolean;
+}
+
 export class CombatArena {
   public readonly group = new THREE.Group();
   private hero: CharacterRig;
@@ -60,35 +73,51 @@ export class CombatArena {
   private arenaRings: THREE.Mesh[] = [];
   private shards: THREE.Mesh[] = [];
 
-  // Combat state
+  // Combat stats
   private hp = 120;
   private maxHp = 120;
   private bossHp = 240;
   private bossMaxHp = 240;
-  private atb = 100;
+  private atb = 65;
   private rupture = 35;
+  private stagger = 0; // 0..100 -> Break/Choc!
   private bossForm = 0;
   private bossCharge = 0;
   private guarding = false;
   private guardTimer = 0;
   private staggerTimer = 0;
   private combo = 0;
+  private comboDecayTimer = 0;
   private outcome: "fighting" | "victory" | "defeat" = "fighting";
   private statusText = "";
 
-  // Animation & Camera director
-  private heroBasePos = new THREE.Vector3(-2.6, 0, 5.2);
-  private heroCurrentPos = new THREE.Vector3(-2.6, 0, 5.2);
-  private bossBasePos = new THREE.Vector3(0.4, 1.4, -4.4);
+  // Real-Time Action Movement, Dash & Melee Combo state
+  private heroPos = new THREE.Vector3(0, 0, 7.2);
+  private heroYaw = Math.PI;
+  private velX = 0;
+  private velZ = 0;
+  private dashTimer = 0;
+  private dashCooldown = 0;
+  private dashDirX = 0;
+  private dashDirZ = -1;
+  private invulnTimer = 0;
+  private lightAttackCd = 0;
+  private comboStep = 0;
+  private slowMoTimer = 0;
+
+  private bossBasePos = new THREE.Vector3(0, 1.4, -3.4);
   private attackAnimTimer = 0;
-  private attackMoveKind: 0 | 1 | 2 | 3 = 0;
+  private attackAnimDur = 0.36;
   private bossAttackAnim = 0;
   private bossHitFlash = 0;
-  private camMode: "idle" | "dash" | "ranged" | "shock" | "rupture" | "bossHit" =
-    "idle";
+  private camMode: "action" | "skill" | "rupture" = "action";
   private camTimer = 0;
   private shakeIntensity = 0;
+  private camLookSmooth = new THREE.Vector3(0, 1.8, 0);
+
   private vfxList: ActiveVfx[] = [];
+  private hazards: GroundHazard[] = [];
+  private hazardCooldown = 2.4;
 
   public onFloatingPop?: (pop: FloatingPop) => void;
   public onCutIn?: (label: string, colorHex: string) => void;
@@ -106,24 +135,24 @@ export class CombatArena {
     this.chapter = chapter;
     this.sound = sound;
     this.bonusAtk = bonusAtk;
-    this.maxHp = heroConfig.hp + bonusMaxHp + chapter.id * 20;
+    this.maxHp = heroConfig.hp + bonusMaxHp + chapter.id * 25;
     this.hp = this.maxHp;
-    this.bossMaxHp = chapter.bossMaxHp;
+    this.bossMaxHp = chapter.bossMaxHp + 80;
     this.bossHp = this.bossMaxHp;
     this.rupture = Math.min(100, initialRupture);
     this.bossForm = 0;
-    this.statusText = `FAIBLESSE : ${chapter.forms[0].shortCue}`;
+    this.statusText = `⚔️ FRAPPE pour charger l'ATB · 💨 ESQUIVE les zones rouges !`;
 
     // Dramatic Rift Lighting
     const hemi = new THREE.HemisphereLight(0xa5b4fc, 0x2e1065, 1.15);
     this.group.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xeef6ff, 1.8);
+    const keyLight = new THREE.DirectionalLight(0xeef6ff, 1.7);
     keyLight.position.set(10, 18, 12);
     keyLight.castShadow = true;
     this.group.add(keyLight);
 
-    const crimsonRim = new THREE.DirectionalLight(0xff2a6d, 1.6);
+    const crimsonRim = new THREE.DirectionalLight(0xff2a6d, 1.5);
     crimsonRim.position.set(-14, 10, -14);
     this.group.add(crimsonRim);
 
@@ -131,12 +160,12 @@ export class CombatArena {
     cyanRim.position.set(14, 6, 8);
     this.group.add(cyanRim);
 
-    // Panoramic 3D Rift Backdrop Dome using b3.webp
+    // Panoramic Rift Dome using b3.webp
     const texLoader = new THREE.TextureLoader();
     const riftTex = texLoader.load("assets/art/b3.webp");
     riftTex.colorSpace = THREE.SRGBColorSpace;
     const riftDome = new THREE.Mesh(
-      new THREE.CylinderGeometry(58, 58, 42, 40, 1, true),
+      new THREE.CylinderGeometry(64, 64, 44, 40, 1, true),
       new THREE.MeshBasicMaterial({
         map: riftTex,
         side: THREE.BackSide,
@@ -148,38 +177,37 @@ export class CombatArena {
     riftDome.rotation.y = Math.PI * 0.5;
     this.group.add(riftDome);
 
-    // Reflective Obsidian Neon-Circuit Arena Floor
+    // Wide 14m Obsidian Neon-Circuit Arena Platform for free dodging!
     const floorTex = createRiftFloorTextures();
     const plat = new THREE.Mesh(
-      new THREE.CylinderGeometry(12.2, 10.8, 1.2, 32),
+      new THREE.CylinderGeometry(14.2, 12.6, 1.2, 40),
       new THREE.MeshStandardMaterial({
         map: floorTex.map,
         bumpMap: floorTex.bumpMap,
         bumpScale: 0.06,
         emissive: 0xffffff,
         emissiveMap: floorTex.emissiveMap,
-        emissiveIntensity: 1.35,
-        roughness: 0.16,
-        metalness: 0.72,
+        emissiveIntensity: 1.25,
+        roughness: 0.18,
+        metalness: 0.7,
       }),
     );
     plat.position.y = -0.6;
     plat.receiveShadow = true;
     this.group.add(plat);
 
-    // 3D Crimson Japanese Torii Gates flanking the Rift Arena (matching b3.webp!)
-    this.buildToriiGate(0, -13.5, 1.25, 0);
-    this.buildToriiGate(-13.5, -5.5, 0.95, 0.72);
-    this.buildToriiGate(13.5, -5.5, 0.95, -0.72);
+    // 3D Crimson Torii Gates framing the arena
+    this.buildToriiGate(0, -15.5, 1.3, 0);
+    this.buildToriiGate(-15.2, -6.5, 0.98, 0.72);
+    this.buildToriiGate(15.2, -6.5, 0.98, -0.72);
 
-    // Floating Abyss Rings & Crystal Shards
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(16 + i * 4.5, 0.12, 8, 48),
+        new THREE.TorusGeometry(17.5 + i * 4.5, 0.12, 8, 48),
         new THREE.MeshBasicMaterial({
           color: i % 2 === 0 ? 0xff2a6d : 0x00f5d4,
           transparent: true,
-          opacity: 0.48 - i * 0.08,
+          opacity: 0.45 - i * 0.08,
         }),
       );
       ring.rotation.x = Math.PI / 2 + (i - 1) * 0.18;
@@ -197,7 +225,7 @@ export class CombatArena {
     });
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
-      const dist = 16.5 + (i % 3) * 3;
+      const dist = 18 + (i % 3) * 3;
       const shard = new THREE.Mesh(
         new THREE.ConeGeometry(0.95, 4.0 + (i % 3) * 1.4, 5),
         shardMat,
@@ -212,23 +240,20 @@ export class CombatArena {
       this.shards.push(shard);
     }
 
-    // Hero Rig (Real VRM/GLB!)
+    // Hero VRM/GLB Rig
     this.hero = createCharacterRig(heroConfig.preset, false, customModelUrl);
-    this.hero.root.position.copy(this.heroBasePos);
-    this.hero.root.rotation.y = Math.atan2(
-      this.bossBasePos.x - this.heroBasePos.x,
-      this.bossBasePos.z - this.heroBasePos.z,
-    );
+    this.hero.root.position.copy(this.heroPos);
+    this.hero.root.rotation.y = this.heroYaw;
     this.group.add(this.hero.root);
 
-    // Towering 3D Cyber-Hydra Boss with metallic dragon-scale PBR texture
+    // Towering 3D Cyber-Hydra Boss
     this.bossRoot.position.copy(this.bossBasePos);
     this.group.add(this.bossRoot);
 
     this.bossCoreMat = new THREE.MeshStandardMaterial({
       color: chapter.forms[0].color,
       emissive: chapter.forms[0].color,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 2.0,
       roughness: 0.18,
       metalness: 0.65,
     });
@@ -260,14 +285,12 @@ export class CombatArena {
     torsoShell.rotation.x = Math.PI;
     this.bossRoot.add(torsoShell);
 
-    // 3 Articulated Cyber-Dragon Heads with glowing slit eyes & crown spikes
     for (let h = 0; h < 3; h++) {
       const headGroup = new THREE.Group();
       const offsetX = (h - 1) * 2.15;
       const offsetY = h === 1 ? 3.35 : 2.6;
       headGroup.position.set(offsetX, offsetY, 0.65);
 
-      // Segmented dragon neck
       for (let s = 0; s < 3; s++) {
         const seg = new THREE.Mesh(
           new THREE.CylinderGeometry(0.32 + s * 0.05, 0.38 + s * 0.06, 0.65, 6),
@@ -286,7 +309,6 @@ export class CombatArena {
       skull.castShadow = true;
       headGroup.add(skull);
 
-      // Glowing cyber-eyes
       [-1, 1].forEach((side) => {
         const eye = new THREE.Mesh(
           new THREE.BoxGeometry(0.18, 0.09, 0.25),
@@ -304,7 +326,6 @@ export class CombatArena {
       jawGlow.position.set(0, -0.18, 0.42);
       headGroup.add(jawGlow);
 
-      // Dragon crown horns
       [-1, 0, 1].forEach((side) => {
         const horn = new THREE.Mesh(
           new THREE.ConeGeometry(0.14, side === 0 ? 1.15 : 0.95, 4),
@@ -319,7 +340,6 @@ export class CombatArena {
       this.bossHeads.push(headGroup);
     }
 
-    // 6 Orbiting Hexagonal Armor / Port Plates
     for (let i = 0; i < 6; i++) {
       const plate = new THREE.Mesh(
         new THREE.CylinderGeometry(0.76, 0.76, 0.18, 6),
@@ -338,7 +358,7 @@ export class CombatArena {
     this.bossAuraMat = new THREE.MeshBasicMaterial({
       color: chapter.forms[0].color,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.75,
       side: THREE.DoubleSide,
     });
     this.bossAuraRing = new THREE.Mesh(
@@ -381,21 +401,17 @@ export class CombatArena {
       p.position.set(px, 3.1, 0);
       g.add(p);
     });
-
     const topBeam = new THREE.Mesh(
       new THREE.BoxGeometry(6.8, 0.48, 0.62),
       darkTopMat,
     );
     topBeam.position.set(0, 6.35, 0);
-    g.add(topBeam);
-
     const subBeam = new THREE.Mesh(
       new THREE.BoxGeometry(5.6, 0.36, 0.44),
       toriiMat,
     );
     subBeam.position.set(0, 5.2, 0);
-    g.add(subBeam);
-
+    g.add(topBeam, subBeam);
     g.position.set(x, 0, z);
     g.scale.setScalar(scale);
     g.rotation.y = rotY;
@@ -410,6 +426,7 @@ export class CombatArena {
       bossMaxHp: this.bossMaxHp,
       atb: Math.min(100, Math.round(this.atb)),
       rupture: Math.min(100, Math.round(this.rupture)),
+      stagger: Math.min(100, Math.round(this.stagger)),
       bossForm: this.bossForm,
       bossCharge: Math.min(100, Math.round(this.bossCharge)),
       guarding: this.guarding,
@@ -420,56 +437,160 @@ export class CombatArena {
     };
   }
 
+  /**
+   * Real-Time Action Dodge / Dash (with Perfect Dodge slow-mo counter!)
+   */
+  public triggerDash() {
+    if (this.outcome !== "fighting" || this.dashCooldown > 0) return;
+    this.dashTimer = 0.26;
+    this.invulnTimer = 0.34;
+    this.dashCooldown = 0.65;
+    const spd = Math.hypot(this.velX, this.velZ);
+    if (spd > 0.5) {
+      this.dashDirX = this.velX / spd;
+      this.dashDirZ = this.velZ / spd;
+    } else {
+      // Strafe-dash right around the boss if standing still
+      const toBossX = this.bossBasePos.x - this.heroPos.x;
+      const toBossZ = this.bossBasePos.z - this.heroPos.z;
+      const len = Math.max(0.01, Math.hypot(toBossX, toBossZ));
+      this.dashDirX = -toBossZ / len;
+      this.dashDirZ = toBossX / len;
+    }
+    this.sound.uiClick();
+    this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0x00f5d4);
+  }
+
+  /**
+   * Real-Time 3-Hit Light Combo Attack (FF7 Remake style) to actively charge ATB & Stagger!
+   */
+  public triggerLightAttack() {
+    if (this.outcome !== "fighting" || this.lightAttackCd > 0) return;
+    this.lightAttackCd = 0.3;
+    this.attackAnimDur = 0.32;
+    this.attackAnimTimer = 0.32;
+    this.comboStep = (this.comboStep + 1) % 3;
+    this.hero.setWeaponMode(0);
+
+    // Face boss & lunge forward smoothly toward boss!
+    const dx = this.bossBasePos.x - this.heroPos.x;
+    const dz = this.bossBasePos.z - this.heroPos.z;
+    const dist = Math.hypot(dx, dz);
+    this.heroYaw = Math.atan2(dx, dz);
+
+    if (dist > 3.6 && dist < 11) {
+      this.velX = (dx / dist) * 14;
+      this.velZ = (dz / dist) * 14;
+    }
+
+    if (dist <= 7.8) {
+      const isFinisher = this.comboStep === 2;
+      const base =
+        (isFinisher ? 20 : 12) +
+        Math.round((this.heroConfig.bonusDmg + this.bonusAtk) * 0.45);
+      const dmg = Math.round(this.staggerTimer > 0 ? base * 1.55 : base);
+
+      this.bossHp = Math.max(0, this.bossHp - dmg);
+      this.bossHitFlash = 0.14;
+      this.atb = Math.min(100, this.atb + (isFinisher ? 26 : 18));
+      this.rupture = Math.min(100, this.rupture + (isFinisher ? 11 : 7));
+      if (this.staggerTimer <= 0) {
+        this.stagger = Math.min(100, this.stagger + (isFinisher ? 12 : 7));
+      }
+      this.combo++;
+      this.comboDecayTimer = 3.5;
+      this.shakeIntensity = isFinisher ? 0.18 : 0.08;
+      this.sound.slash(isFinisher);
+      this.spawnSlashVfx(isFinisher ? 0xffc300 : 0x00f5d4);
+
+      this.onFloatingPop?.({
+        text: `-${dmg}`,
+        subtext: isFinisher ? "COMBO FINISHER !" : undefined,
+        color: isFinisher ? "#ffc300" : "#67e8f9",
+        big: isFinisher,
+        x: 0.48 + (Math.random() - 0.5) * 0.1,
+        y: 0.34 + (Math.random() - 0.5) * 0.06,
+      });
+
+      this.checkBossStaggerAndVictory();
+    } else {
+      // Too far: fire a quick ranged energy bolt while closing in!
+      this.sound.arrowVolley(false);
+      this.spawnArrowVolley(0x00f5d4);
+      const dmg = 8 + Math.round(this.bonusAtk * 0.25);
+      this.bossHp = Math.max(0, this.bossHp - dmg);
+      this.atb = Math.min(100, this.atb + 12);
+      this.onFloatingPop?.({
+        text: `-${dmg}`,
+        color: "#94a3b8",
+        x: 0.52,
+        y: 0.36,
+      });
+      this.checkBossStaggerAndVictory();
+    }
+  }
+
   public triggerGuard() {
     if (this.outcome !== "fighting" || this.guardTimer > 0) return;
     this.guarding = true;
-    this.guardTimer = 1.8;
+    this.guardTimer = 1.4;
     this.sound.uiClick();
-    this.statusText = "🛡️ PARADE ACTIVE ! Tu bloqueras la prochaine attaque.";
+    this.statusText = "🛡️ PARADE ACTIVE ! Bloque les zones rouges (-75% dégâts + Ultime)";
   }
 
+  /**
+   * Tactical ATB Skill (Costs 100 ATB -> Massive Damage + Huge Stagger Break on Weakness!)
+   */
   public executeMove(moveIndex: 0 | 1 | 2) {
     if (this.outcome !== "fighting" || this.atb < 100) return;
     this.atb = 0;
     this.guarding = false;
     this.guardTimer = 0;
     this.hero.setWeaponMode(moveIndex);
-    this.attackMoveKind = moveIndex;
-    this.attackAnimTimer = 0.72;
+    this.attackAnimDur = 0.65;
+    this.attackAnimTimer = 0.65;
+    this.camMode = "skill";
+    this.camTimer = 0.68;
+
+    const dx = this.bossBasePos.x - this.heroPos.x;
+    const dz = this.bossBasePos.z - this.heroPos.z;
+    this.heroYaw = Math.atan2(dx, dz);
 
     const move = SIMPLE_MOVES[moveIndex];
     const weak = moveIndex === this.bossForm || this.staggerTimer > 0;
 
     let dmg = weak
-      ? 45 + this.heroConfig.bonusDmg + this.bonusAtk
-      : 14 + Math.round(this.bonusAtk * 0.4);
-    if (this.staggerTimer > 0) dmg = Math.round(dmg * 1.3);
+      ? 52 + this.heroConfig.bonusDmg + this.bonusAtk
+      : 18 + Math.round(this.bonusAtk * 0.4);
+    if (this.staggerTimer > 0) dmg = Math.round(dmg * 1.5);
 
     this.bossHp = Math.max(0, this.bossHp - dmg);
-    this.bossHitFlash = 0.25;
+    this.bossHitFlash = 0.28;
 
     if (moveIndex === 0) {
-      this.camMode = "dash";
-      this.camTimer = 0.72;
       this.sound.slash(weak);
       this.spawnSlashVfx(move.color);
+      // Dash right up to the boss for melee impact!
+      const len = Math.max(0.1, Math.hypot(dx, dz));
+      this.heroPos.x = this.bossBasePos.x - (dx / len) * 3.8;
+      this.heroPos.z = this.bossBasePos.z - (dz / len) * 3.8;
     } else if (moveIndex === 1) {
-      this.camMode = "ranged";
-      this.camTimer = 0.75;
       this.sound.arrowVolley(weak);
       this.spawnArrowVolley(move.color);
     } else {
-      this.camMode = "shock";
-      this.camTimer = 0.78;
       this.sound.shockwave(weak);
       this.spawnShockwave(move.color);
     }
 
     if (weak) {
-      this.combo++;
-      this.rupture = Math.min(100, this.rupture + 35);
-      this.atb = 40;
-      this.shakeIntensity = 0.32;
+      this.combo += 2;
+      this.comboDecayTimer = 4.0;
+      this.rupture = Math.min(100, this.rupture + 30);
+      if (this.staggerTimer <= 0) {
+        this.stagger = Math.min(100, this.stagger + 48);
+      }
+      this.shakeIntensity = 0.34;
+      this.slowMoTimer = 0.22;
       if (this.heroConfig.healOnWeak > 0) {
         this.hp = Math.min(this.maxHp, this.hp + this.heroConfig.healOnWeak);
       }
@@ -479,46 +600,41 @@ export class CombatArena {
         color: move.colorHex,
         big: true,
         x: 0.54,
-        y: 0.32,
+        y: 0.3,
       });
       this.shiftBossForm();
-      this.statusText = `FAIBLESSE ! Maintenant : ${this.chapter.forms[this.bossForm].shortCue}`;
+      this.statusText = `💥 FAIBLESSE BRISÉE ! Maintenant : ${this.chapter.forms[this.bossForm].shortCue}`;
     } else {
-      this.combo = 0;
       this.shakeIntensity = 0.12;
       this.onFloatingPop?.({
         text: `-${dmg}`,
-        subtext: "BLOQUÉ",
+        subtext: "RÉSISTÉ",
         color: "#94a3b8",
         x: 0.55,
-        y: 0.35,
+        y: 0.34,
       });
-      this.statusText = `Mauvaise arme ! ${this.chapter.forms[this.bossForm].shortCue}`;
-      this.bossCharge = Math.min(100, this.bossCharge + 24);
+      this.statusText = `Résisté ! Observe la posture 3D du Boss : ${this.chapter.forms[this.bossForm].shortCue}`;
     }
 
-    if (this.bossHp <= 0) {
-      this.outcome = "victory";
-      this.statusText = this.chapter.victoryLine;
-      this.sound.ruptureBoom();
-      this.spawnShockwave(0x00f5d4);
-      this.spawnShockwave(0xff2a6d);
-    }
+    this.checkBossStaggerAndVictory();
   }
 
   public executeRupture() {
     if (this.outcome !== "fighting" || this.rupture < 100) return;
     this.rupture = 0;
-    this.atb = 55;
-    this.attackMoveKind = 3;
-    this.attackAnimTimer = 1.25;
+    this.atb = 60;
+    this.attackAnimDur = 1.1;
+    this.attackAnimTimer = 1.1;
     this.camMode = "rupture";
-    this.camTimer = 1.35;
+    this.camTimer = 1.3;
     this.shakeIntensity = 0.55;
-    this.staggerTimer = 5.5;
-    this.bossCharge = 0;
+    this.staggerTimer = 6.0;
+    this.stagger = 100;
+    this.clearHazards();
 
-    const dmg = Math.round(95 + this.heroConfig.bonusDmg * 1.4 + this.bonusAtk * 1.5);
+    const dmg = Math.round(
+      105 + this.heroConfig.bonusDmg * 1.5 + this.bonusAtk * 1.5,
+    );
     this.bossHp = Math.max(0, this.bossHp - dmg);
     this.bossHitFlash = 0.6;
     this.sound.ruptureBoom();
@@ -528,17 +644,41 @@ export class CombatArena {
 
     this.onFloatingPop?.({
       text: `-${dmg}`,
-      subtext: "ULTIME !",
+      subtext: "CHOC · ULTIME !",
       color: "#ff2a6d",
       big: true,
       x: 0.52,
-      y: 0.28,
+      y: 0.26,
     });
-    this.statusText = "🔥 BOSS ÉTOURDI ! Toutes tes attaques font critique !";
+    this.statusText = "🔥 BOSS EN CHOC ! Enchaîne tes combos et compétences (x1.5 CRIT) !";
+    this.checkBossStaggerAndVictory();
+  }
 
+  private checkBossStaggerAndVictory() {
     if (this.bossHp <= 0) {
       this.outcome = "victory";
+      this.clearHazards();
       this.statusText = this.chapter.victoryLine;
+      this.sound.ruptureBoom();
+      this.spawnShockwave(0x00f5d4);
+      this.spawnShockwave(0xff2a6d);
+      return;
+    }
+
+    if (this.stagger >= 100 && this.staggerTimer <= 0) {
+      this.staggerTimer = 5.5;
+      this.clearHazards();
+      this.sound.weakChime();
+      this.slowMoTimer = 0.3;
+      this.onFloatingPop?.({
+        text: "CHOC !",
+        subtext: "DÉGÂTS x1.5",
+        color: "#ff2a6d",
+        big: true,
+        x: 0.5,
+        y: 0.22,
+      });
+      this.statusText = "🔥 GARDE BRISÉE ! Le Boss est étourdi — lâche tout !";
     }
   }
 
@@ -552,49 +692,194 @@ export class CombatArena {
     this.bossLight.color.setHex(f.color);
   }
 
-  private triggerBossAttack() {
-    if (this.outcome !== "fighting") return;
-    this.bossCharge = 0;
-    this.bossAttackAnim = 0.65;
-    this.camMode = "bossHit";
-    this.camTimer = 0.6;
-    this.shakeIntensity = 0.28;
-    this.sound.hitPlayer();
+  /**
+   * Spawns telegraphed 3D glowing crimson danger zones on the arena floor for the player to Dodge!
+   */
+  private spawnBossHazard() {
+    if (this.outcome !== "fighting" || this.staggerTimer > 0) return;
+    this.bossAttackAnim = 0.55;
+    const useRing = Math.random() < 0.38;
 
-    let rawDmg = 20 + this.chapter.id * 6 - this.heroConfig.damageReduce;
-    if (this.guarding) {
-      rawDmg = Math.max(4, Math.round(rawDmg * 0.28));
-      this.rupture = Math.min(100, this.rupture + 25);
-      this.onFloatingPop?.({
-        text: `-${rawDmg}`,
-        subtext: "PARÉ !",
-        color: "#00f5d4",
-        x: 0.32,
-        y: 0.52,
+    if (useRing) {
+      // Expanding arena-wide crimson shockwave ring!
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.88, 1.0, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0xff2a6d,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+        }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(this.bossBasePos.x, 0.12, this.bossBasePos.z);
+      g.add(ring);
+      this.group.add(g);
+      this.hazards.push({
+        kind: "ring",
+        mesh: g,
+        fillMesh: ring,
+        x: this.bossBasePos.x,
+        z: this.bossBasePos.z,
+        radius: 2.5,
+        age: 0,
+        duration: 2.2,
+        resolved: false,
       });
-      this.statusText = "🛡️ Bien paré ! +25% jauge Ultime !";
+      this.statusText = "⚠️ ONDE DE CHOC ! Esquive (ESPACE / 💨) au travers !";
     } else {
-      rawDmg = Math.max(8, rawDmg);
-      this.onFloatingPop?.({
-        text: `-${rawDmg}`,
-        subtext: "TOUCHÉ !",
-        color: "#ff2a6d",
-        x: 0.32,
-        y: 0.52,
+      // 2 Telegraphed Crimson Meteor Circles (one under hero, one flanking)
+      const spots: [number, number][] = [
+        [this.heroPos.x, this.heroPos.z],
+        [
+          this.heroPos.x + (Math.random() - 0.5) * 6.5,
+          this.heroPos.z + (Math.random() - 0.5) * 6.5,
+        ],
+      ];
+      spots.forEach(([hx, hz]) => {
+        const dist = Math.hypot(hx, hz);
+        const cx = dist > 11 ? (hx / dist) * 11 : hx;
+        const cz = dist > 11 ? (hz / dist) * 11 : hz;
+        const r = 2.6;
+
+        const g = new THREE.Group();
+        g.position.set(cx, 0.08, cz);
+
+        const border = new THREE.Mesh(
+          new THREE.RingGeometry(r - 0.12, r, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0xff2a6d,
+            transparent: true,
+            opacity: 0.95,
+            side: THREE.DoubleSide,
+          }),
+        );
+        border.rotation.x = -Math.PI / 2;
+
+        const fill = new THREE.Mesh(
+          new THREE.CircleGeometry(r, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0xff2a6d,
+            transparent: true,
+            opacity: 0.35,
+            side: THREE.DoubleSide,
+          }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.scale.setScalar(0.05);
+
+        g.add(border, fill);
+        this.group.add(g);
+        this.hazards.push({
+          kind: "circle",
+          mesh: g,
+          fillMesh: fill,
+          x: cx,
+          z: cz,
+          radius: r,
+          age: 0,
+          duration: 1.45,
+          resolved: false,
+        });
       });
-      this.statusText = `Le Boss attaque ! ${this.chapter.forms[this.bossForm].shortCue}`;
+      this.statusText = "⚠️ ZONE ROUGE ! Sors du cercle ou fais une ESQUIVE PARFAITE !";
+    }
+  }
+
+  private clearHazards() {
+    this.hazards.forEach((h) => this.group.remove(h.mesh));
+    this.hazards = [];
+  }
+
+  private applyBossHitToPlayer(baseDmg: number, originX: number, originZ: number) {
+    if (this.invulnTimer > 0) {
+      // PERFECT DODGE REWARD!
+      this.invulnTimer = 0.5;
+      this.slowMoTimer = 0.35;
+      this.atb = Math.min(100, this.atb + 38);
+      this.rupture = Math.min(100, this.rupture + 28);
+      this.sound.weakChime();
+      this.onFloatingPop?.({
+        text: "ESQUIVE !",
+        subtext: "PARFAITE +38 ATB",
+        color: "#00f5d4",
+        big: true,
+        x: 0.34,
+        y: 0.44,
+      });
+      this.statusText = "⚡ ESQUIVE PARFAITE ! Ralenti + ATB & Ultime chargés !";
+      return;
     }
 
-    this.hp = Math.max(0, this.hp - rawDmg);
-    this.spawnBossBeam();
+    let dmg = Math.max(8, baseDmg - this.heroConfig.damageReduce);
+    if (this.guarding) {
+      dmg = Math.max(4, Math.round(dmg * 0.25));
+      this.rupture = Math.min(100, this.rupture + 22);
+      this.atb = Math.min(100, this.atb + 20);
+      this.sound.uiClick();
+      this.onFloatingPop?.({
+        text: `-${dmg}`,
+        subtext: "PARÉ !",
+        color: "#00f5d4",
+        x: 0.34,
+        y: 0.48,
+      });
+      this.statusText = "🛡️ Bien paré ! +22% Ultime !";
+    } else {
+      this.combo = 0;
+      this.shakeIntensity = 0.28;
+      this.sound.hitPlayer();
+      this.onFloatingPop?.({
+        text: `-${dmg}`,
+        subtext: "TOUCHÉ !",
+        color: "#ff2a6d",
+        x: 0.34,
+        y: 0.48,
+      });
+      this.statusText = "💥 Touché ! Esquive (ESPACE / 💨) pour déclencher un contre !";
+    }
+
+    this.hp = Math.max(0, this.hp - dmg);
+    this.spawnPillarAt(originX, originZ, 0xff2a6d);
 
     if (this.hp <= 0) {
       this.outcome = "defeat";
+      this.clearHazards();
       this.statusText =
-        "K.O. ! Retourne à l'École ou au Repaire pour monter tes stats avant de retenter le Donjon !";
-    } else {
-      this.shiftBossForm();
+        "K.O. ! Retourne t'entraîner sur la Place ou faire une Code Review à l'École !";
     }
+  }
+
+  private spawnRingAt(x: number, z: number, color: number) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.85, 28),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.16, z);
+    this.group.add(ring);
+    this.vfxList.push({ mesh: ring, age: 0, maxAge: 0.42, kind: "ring" });
+  }
+
+  private spawnPillarAt(x: number, z: number, color: number) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85, 1.35, 16, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      }),
+    );
+    beam.position.set(x, 8, z);
+    this.group.add(beam);
+    this.vfxList.push({ mesh: beam, age: 0, maxAge: 0.45, kind: "beam" });
   }
 
   private spawnSlashVfx(color: number) {
@@ -613,12 +898,12 @@ export class CombatArena {
       arc.position.copy(target);
       arc.rotation.set(0.5 * (i === 0 ? 1 : -1), 0.3, i * 1.2 - 0.6);
       this.group.add(arc);
-      this.vfxList.push({ mesh: arc, age: 0, maxAge: 0.42, kind: "slash" });
+      this.vfxList.push({ mesh: arc, age: 0, maxAge: 0.4, kind: "slash" });
     }
   }
 
   private spawnArrowVolley(color: number) {
-    const start = this.heroCurrentPos.clone().add(new THREE.Vector3(0, 1.5, 0));
+    const start = this.heroPos.clone().add(new THREE.Vector3(0, 1.5, 0));
     const target = this.bossRoot.position
       .clone()
       .add(new THREE.Vector3(0, 2.2, 0));
@@ -629,7 +914,7 @@ export class CombatArena {
       );
       bolt.position
         .copy(start)
-        .add(new THREE.Vector3((i - 2) * 0.45, 0.25 * (i % 2), 0));
+        .add(new THREE.Vector3((i - 2) * 0.4, 0.2 * (i % 2), 0));
       bolt.lookAt(target);
       bolt.rotateX(Math.PI / 2);
       this.group.add(bolt);
@@ -637,79 +922,44 @@ export class CombatArena {
         .clone()
         .sub(bolt.position)
         .normalize()
-        .multiplyScalar(28);
+        .multiplyScalar(30);
       this.vfxList.push({
         mesh: bolt,
         vel: dir,
         age: 0,
-        maxAge: 0.48,
+        maxAge: 0.45,
         kind: "bolt",
       });
     }
   }
 
   private spawnShockwave(color: number) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.6, 1.3, 32),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.95,
-        side: THREE.DoubleSide,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(this.bossBasePos.x, 0.25, this.bossBasePos.z);
-    this.group.add(ring);
-    this.vfxList.push({ mesh: ring, age: 0, maxAge: 0.6, kind: "ring" });
+    this.spawnRingAt(this.bossBasePos.x, this.bossBasePos.z, color);
   }
 
   private spawnRuptureBeams() {
-    const colors = [0x00f5d4, 0xffc300, 0xff2a6d];
-    colors.forEach((col, i) => {
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.5, 0.95, 18, 12, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: 0.9,
-          side: THREE.DoubleSide,
-        }),
-      );
-      beam.position.set(
-        this.bossBasePos.x + (i - 1) * 1.1,
-        7.5,
+    [0x00f5d4, 0xffc300, 0xff2a6d].forEach((col, i) => {
+      this.spawnPillarAt(
+        this.bossBasePos.x + (i - 1) * 1.4,
         this.bossBasePos.z,
+        col,
       );
-      this.group.add(beam);
-      this.vfxList.push({ mesh: beam, age: 0, maxAge: 0.95, kind: "beam" });
     });
     this.spawnShockwave(0xff2a6d);
   }
 
-  private spawnBossBeam() {
-    const start = this.bossRoot.position
-      .clone()
-      .add(new THREE.Vector3(0, 2.2, 1));
-    const end = this.heroCurrentPos.clone().add(new THREE.Vector3(0, 1.2, 0));
-    const mid = start.clone().lerp(end, 0.5);
-    const len = start.distanceTo(end);
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.45, len, 10),
-      new THREE.MeshBasicMaterial({
-        color: 0xff1e56,
-        transparent: true,
-        opacity: 0.9,
-      }),
-    );
-    beam.position.copy(mid);
-    beam.lookAt(end);
-    beam.rotateX(Math.PI / 2);
-    this.group.add(beam);
-    this.vfxList.push({ mesh: beam, age: 0, maxAge: 0.45, kind: "beam" });
-  }
+  public update(
+    rawDt: number,
+    time: number,
+    camera: THREE.PerspectiveCamera,
+    input: { moveX: number; moveZ: number; sprint: boolean },
+  ) {
+    // Cinematic FF7 Remake slow-mo factor on Perfect Dodge / Stagger!
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+    }
+    const dt = this.slowMoTimer > 0 ? rawDt * 0.35 : rawDt;
 
-  public update(dt: number, time: number, camera: THREE.PerspectiveCamera) {
     this.arenaRings.forEach((r, i) => {
       r.rotation.z = time * (i % 2 === 0 ? 0.35 : -0.28);
     });
@@ -718,8 +968,18 @@ export class CombatArena {
       s.rotation.y += dt * 0.25;
     });
 
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
+    if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    if (this.lightAttackCd > 0) this.lightAttackCd = Math.max(0, this.lightAttackCd - dt);
+    if (this.comboDecayTimer > 0) {
+      this.comboDecayTimer -= dt;
+      if (this.comboDecayTimer <= 0) this.combo = 0;
+    }
+
     if (this.outcome === "fighting") {
-      this.atb = Math.min(100, this.atb + dt * 58);
+      // Passive ATB trickle + active charge via real-time hits & dodges!
+      this.atb = Math.min(100, this.atb + dt * 14);
 
       if (this.guardTimer > 0) {
         this.guardTimer -= dt;
@@ -728,44 +988,121 @@ export class CombatArena {
 
       if (this.staggerTimer > 0) {
         this.staggerTimer -= dt;
+        this.stagger = Math.max(0, (this.staggerTimer / 5.5) * 100);
+        this.bossCharge = 0;
       } else {
-        const chargeRate = 11.5 + this.chapter.id * 3.5;
-        this.bossCharge += dt * chargeRate;
-        if (this.bossCharge >= 100) {
-          this.triggerBossAttack();
+        this.hazardCooldown -= dt;
+        this.bossCharge = Math.max(
+          0,
+          Math.min(100, (1 - this.hazardCooldown / 3.4) * 100),
+        );
+        if (this.hazardCooldown <= 0) {
+          this.spawnBossHazard();
+          this.hazardCooldown = Math.max(2.3, 3.5 - this.chapter.id * 0.4);
         }
       }
+    }
+
+    // Free 3D Action Movement inside the 12.8m Rift Arena!
+    const mag = Math.hypot(input.moveX, input.moveZ);
+    let desiredVx = 0;
+    let desiredVz = 0;
+    if (this.dashTimer > 0) {
+      desiredVx = this.dashDirX * 19.5;
+      desiredVz = this.dashDirZ * 19.5;
+    } else if (mag > 0.05 && this.outcome === "fighting") {
+      const nx = input.moveX / Math.max(1, mag);
+      const nz = input.moveZ / Math.max(1, mag);
+      const maxSpd = input.sprint ? 10.5 : 8.0;
+      desiredVx = nx * maxSpd * Math.min(1, mag);
+      desiredVz = nz * maxSpd * Math.min(1, mag);
+    }
+
+    const accel = this.dashTimer > 0 ? 28 : 13;
+    this.velX += (desiredVx - this.velX) * Math.min(1, dt * accel);
+    this.velZ += (desiredVz - this.velZ) * Math.min(1, dt * accel);
+
+    const nextX = this.heroPos.x + this.velX * dt;
+    const nextZ = this.heroPos.z + this.velZ * dt;
+    const arenaDist = Math.hypot(nextX, nextZ);
+    if (arenaDist < 12.8) {
+      // Keep out of the boss core center (radius 3.2m)
+      const bossDist = Math.hypot(
+        nextX - this.bossBasePos.x,
+        nextZ - this.bossBasePos.z,
+      );
+      if (bossDist > 3.2) {
+        this.heroPos.x = nextX;
+        this.heroPos.z = nextZ;
+      }
+    }
+
+    const spd = Math.hypot(this.velX, this.velZ);
+    if (spd > 0.3 && this.attackAnimTimer <= 0) {
+      const targetYaw = Math.atan2(this.velX, this.velZ);
+      let diff = targetYaw - this.heroYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.heroYaw += diff * Math.min(1, dt * 14);
     }
 
     let attackPhase = 0;
     if (this.attackAnimTimer > 0) {
       this.attackAnimTimer = Math.max(0, this.attackAnimTimer - dt);
-      attackPhase =
-        1 -
-        this.attackAnimTimer / (this.attackMoveKind === 3 ? 1.25 : 0.72);
-      if (this.attackMoveKind === 0) {
-        const dashT = Math.sin(attackPhase * Math.PI);
-        this.heroCurrentPos.lerpVectors(
-          this.heroBasePos,
-          this.bossBasePos.clone().add(new THREE.Vector3(-0.8, 0, 2.8)),
-          dashT,
-        );
-      } else {
-        this.heroCurrentPos.lerp(this.heroBasePos, dt * 8);
-      }
-    } else {
-      this.heroCurrentPos.lerp(this.heroBasePos, dt * 8);
+      attackPhase = 1 - this.attackAnimTimer / this.attackAnimDur;
     }
 
-    this.hero.root.position.copy(this.heroCurrentPos);
+    this.hero.root.position.copy(this.heroPos);
+    this.hero.root.rotation.y = this.heroYaw;
     this.hero.updateAnim(
       dt,
       time,
-      this.attackMoveKind === 0 && attackPhase > 0 ? 10 : 0,
+      spd,
       attackPhase,
       this.guarding,
+      this.dashTimer > 0,
+      this.comboStep,
     );
 
+    // Update Telegraphed 3D Ground Hazards
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.age += dt;
+      const t = h.age / h.duration;
+
+      if (h.kind === "circle") {
+        h.fillMesh.scale.setScalar(Math.min(1, t));
+        if (t >= 1 && !h.resolved) {
+          h.resolved = true;
+          this.spawnPillarAt(h.x, h.z, 0xff2a6d);
+          const d = Math.hypot(this.heroPos.x - h.x, this.heroPos.z - h.z);
+          if (d <= h.radius + 0.35) {
+            this.applyBossHitToPlayer(22 + this.chapter.id * 6, h.x, h.z);
+          }
+          this.group.remove(h.mesh);
+          this.hazards.splice(i, 1);
+        }
+      } else {
+        // Expanding shockwave ring
+        h.radius += dt * 7.6;
+        h.fillMesh.scale.set(h.radius, h.radius, 1);
+        const d = Math.hypot(this.heroPos.x - h.x, this.heroPos.z - h.z);
+        if (!h.resolved && Math.abs(d - h.radius) < 0.72) {
+          h.resolved = true;
+          this.applyBossHitToPlayer(
+            18 + this.chapter.id * 5,
+            this.heroPos.x,
+            this.heroPos.z,
+          );
+        }
+        if (h.radius > 14.5) {
+          this.group.remove(h.mesh);
+          this.hazards.splice(i, 1);
+        }
+      }
+    }
+
+    // Boss 3D Animation & Posture
     const targetElev =
       this.outcome === "victory"
         ? -4.5
@@ -774,32 +1111,28 @@ export class CombatArena {
           : this.chapter.forms[this.bossForm].elevation;
 
     this.bossRoot.position.y +=
-      (targetElev + Math.sin(time * 2.4) * 0.28 - this.bossRoot.position.y) *
+      (targetElev + Math.sin(time * 2.4) * 0.26 - this.bossRoot.position.y) *
       Math.min(1, dt * 5);
+
+    // Boss turns subtly to face the moving hero!
+    const bossYaw = Math.atan2(
+      this.heroPos.x - this.bossBasePos.x,
+      this.heroPos.z - this.bossBasePos.z,
+    );
+    this.bossRoot.rotation.y +=
+      (bossYaw - this.bossRoot.rotation.y) * Math.min(1, dt * 3);
 
     if (this.bossAttackAnim > 0) {
       this.bossAttackAnim = Math.max(0, this.bossAttackAnim - dt);
-      const lunge = Math.sin((this.bossAttackAnim / 0.65) * Math.PI);
-      this.bossRoot.position.z = this.bossBasePos.z + lunge * 2.2;
-    } else {
-      this.bossRoot.position.z +=
-        (this.bossBasePos.z - this.bossRoot.position.z) * Math.min(1, dt * 6);
     }
-
     this.bossCore.rotation.y = time * 1.4;
-    this.bossCore.rotation.x = Math.sin(time * 1.1) * 0.3;
-
-    if (this.bossHitFlash > 0) {
-      this.bossHitFlash -= dt;
-      this.bossCoreMat.emissiveIntensity = 4.6;
-    } else {
-      this.bossCoreMat.emissiveIntensity = 1.9 + Math.sin(time * 4) * 0.35;
-    }
+    this.bossCoreMat.emissiveIntensity =
+      this.bossHitFlash > 0 ? 4.5 : 1.9 + Math.sin(time * 4) * 0.35;
+    if (this.bossHitFlash > 0) this.bossHitFlash -= dt;
 
     this.bossHeads.forEach((h, idx) => {
       h.position.y =
-        (idx === 1 ? 3.35 : 2.6) + Math.sin(time * 3.1 + idx * 1.7) * 0.26;
-      h.rotation.y = Math.sin(time * 1.8 + idx * 2.1) * 0.28;
+        (idx === 1 ? 3.35 : 2.6) + Math.sin(time * 3.1 + idx * 1.7) * 0.24;
       h.rotation.x =
         this.staggerTimer > 0 ? 0.55 : Math.cos(time * 2.2 + idx) * 0.14;
     });
@@ -820,14 +1153,9 @@ export class CombatArena {
         this.bossRoot.position.z,
       );
     });
-
     this.bossAuraRing.rotation.z = time * 1.2;
-    this.bossLight.position.set(
-      this.bossRoot.position.x,
-      this.bossRoot.position.y + 2.5,
-      this.bossRoot.position.z + 1.5,
-    );
 
+    // Update active VFX
     for (let i = this.vfxList.length - 1; i >= 0; i--) {
       const v = this.vfxList[i];
       v.age += dt;
@@ -840,13 +1168,13 @@ export class CombatArena {
       if (v.kind === "bolt" && v.vel) {
         v.mesh.position.addScaledVector(v.vel, dt);
       } else if (v.kind === "ring") {
-        const s = 1 + t * 8.5;
+        const s = 1 + t * 6.5;
         v.mesh.scale.set(s, s, 1);
         ((v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity =
           1 - t;
       } else if (v.kind === "slash") {
         v.mesh.rotation.z += dt * 11;
-        const s = 1 + t * 0.9;
+        const s = 1 + t * 0.85;
         v.mesh.scale.set(s, s, s);
         ((v.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity =
           1 - t;
@@ -856,48 +1184,43 @@ export class CombatArena {
       }
     }
 
+    // Dynamic Action-JRPG Camera tracking both Hero and Boss!
     if (this.camTimer > 0) {
       this.camTimer -= dt;
-      if (this.camTimer <= 0) this.camMode = "idle";
+      if (this.camTimer <= 0) this.camMode = "action";
     }
 
     const camTargetPos = new THREE.Vector3(
-      -5.8 + Math.sin(time * 0.55) * 0.7,
-      3.6 + Math.cos(time * 0.4) * 0.2,
-      12.4,
+      this.heroPos.x * 0.72,
+      5.6,
+      this.heroPos.z + 9.4,
     );
-    const camLook = new THREE.Vector3(0.2, 2.3 + targetElev * 0.3, -3.5);
+    const desiredLook = new THREE.Vector3(
+      this.heroPos.x * 0.3,
+      2.0 + targetElev * 0.25,
+      this.bossBasePos.z * 0.65,
+    );
 
-    if (this.camMode === "dash") {
-      camTargetPos.set(4.5, 2.4, 2.0);
-      camLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 1.8, 0));
-    } else if (this.camMode === "ranged") {
-      camTargetPos.set(-4.2, 1.8, 8.2);
-      camLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 2.4, 0));
-    } else if (this.camMode === "shock") {
-      camTargetPos.set(0.5, 7.6, 8.5);
-      camLook.set(0.2, 1.2, -3.8);
-    } else if (this.camMode === "rupture") {
-      const orbit = time * 4.5;
+    if (this.camMode === "rupture") {
+      const orbit = time * 4.2;
       camTargetPos.set(
-        Math.cos(orbit) * 8.5,
-        4.2,
-        this.bossBasePos.z + Math.sin(orbit) * 8.5,
+        Math.cos(orbit) * 9.5,
+        4.6,
+        this.bossBasePos.z + Math.sin(orbit) * 9.5,
       );
-      camLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 2.0, 0));
-    } else if (this.camMode === "bossHit") {
-      camTargetPos.set(2.4, 2.6, 7.8);
-      camLook.copy(this.heroCurrentPos).add(new THREE.Vector3(0, 1.4, 0));
+      desiredLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 2, 0));
+    } else if (this.camMode === "skill") {
+      camTargetPos.set(this.heroPos.x * 0.5 + 4.8, 3.8, this.heroPos.z + 5.8);
+      desiredLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 1.8, 0));
     }
 
-    camera.position.lerp(camTargetPos, Math.min(1, dt * 6.5));
-
+    camera.position.lerp(camTargetPos, Math.min(1, rawDt * 6.5));
     if (this.shakeIntensity > 0) {
-      this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4);
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - rawDt * 1.5);
       camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
       camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
     }
-
-    camera.lookAt(camLook);
+    this.camLookSmooth.lerp(desiredLook, Math.min(1, rawDt * 8));
+    camera.lookAt(this.camLookSmooth);
   }
 }

@@ -105,16 +105,15 @@
         </div>
       </div>
 
-      <!-- Mobile / Touch Virtual Analog Joystick -->
-      <div id="touch-joystick-zone" aria-label="Joystick virtuel">
-        <div id="joystick-base">
-          <div id="joystick-knob"></div>
-        </div>
-        <div class="joystick-hint">BOUGER</div>
-      </div>
-
-      <!-- Right-side Mobile Action & Fast Dungeon -->
+      <!-- Right-side Mobile Action & Fast Map -->
       <div class="campus-quick-bar">
+        <button
+          id="btn-touch-dash"
+          class="touch-dash-btn"
+          type="button"
+        >
+          💨 DASH
+        </button>
         <button
           id="btn-touch-interact"
           class="touch-interact-btn hidden"
@@ -125,6 +124,48 @@
         <button id="btn-quick-map" class="quick-map-btn" type="button">
           🗺️ ZONES / DONJON
         </button>
+      </div>
+
+      <!-- 3D Plaza Training Challenge Live HUD -->
+      <div id="training-hud" class="hidden">
+        <div class="training-bar">
+          <div class="tr-stat">
+            <small>CHRONO</small>
+            <strong id="tr-timer">20.0s</strong>
+          </div>
+          <div class="tr-stat">
+            <small>SCORE</small>
+            <strong id="tr-score">0</strong>
+          </div>
+          <div class="tr-stat">
+            <small>COMBO</small>
+            <strong id="tr-combo">x0</strong>
+          </div>
+          <div class="tr-stat">
+            <small>RANG</small>
+            <strong id="tr-rank" class="rank-pill">C</strong>
+          </div>
+        </div>
+        <div class="training-event" id="tr-event">
+          ⚡ Détruis les cristaux · Esquive les ondes rouges (ESPACE / 💨) !
+        </div>
+      </div>
+
+      <!-- 3D Training Challenge Rank Result Modal -->
+      <div id="training-result" class="hidden">
+        <div class="result-card">
+          <div class="result-kicker">ENTRAÎNEMENT 3D TERMINÉ</div>
+          <h2 id="tr-res-title">RANG S !</h2>
+          <p id="tr-res-desc"></p>
+          <div class="result-actions">
+            <button id="btn-tr-claim" class="cta-primary" type="button">
+              VALIDER LES BONUS →
+            </button>
+            <button id="btn-tr-retry" class="cta-secondary" type="button">
+              REJOUER LE DÉFI 🔁
+            </button>
+          </div>
+        </div>
       </div>
 
       <button id="interact-prompt" class="hidden" type="button">
@@ -162,14 +203,12 @@
             <button id="btn-lesson-close" class="pill-btn" type="button">✕</button>
           </div>
 
-          <!-- Real Production Crash Terminal -->
           <div id="review-terminal" class="crash-terminal">
             ❌ FAIL CombatTest — Crash serveur
           </div>
 
           <p class="lesson-summary" id="lesson-summary"></p>
 
-          <!-- Clickable VS Code / PR Source File -->
           <div class="ide-window">
             <div class="ide-tab-bar">
               <span class="ide-file-tab" id="review-filename"
@@ -180,7 +219,6 @@
             <div id="review-code-lines" class="ide-lines"></div>
           </div>
 
-          <!-- Live Hint or Inline Git Diff Patcher -->
           <div id="review-feedback-bar" class="review-hint-bar hidden"></div>
 
           <div id="review-patch-box" class="patch-box hidden">
@@ -238,11 +276,11 @@
           <div class="map-grid">
             <button class="map-loc" data-zone="plaza" type="button">
               <strong>🏛️ PLACE CENTRALE</strong>
-              <small>Campus extérieur · Entraînement (+PV / +ATQ)</small>
+              <small>Défi d'Entraînement 3D chrono (Rang S/A/B)</small>
             </button>
             <button class="map-loc" data-zone="school" type="button">
-              <strong>🏫 L'ÉCOLE (COURS DEV)</strong>
-              <small>Strategy, Hexagone, SOLID, TDD · +12 ATQ</small>
+              <strong>🏫 L'ÉCOLE (CODE REVIEW)</strong>
+              <small>Chasse aux bugs réelle · +15 ATQ</small>
             </button>
             <button class="map-loc" data-zone="hideout" type="button">
               <strong>☕ REPAIRE CAFÉ</strong>
@@ -257,7 +295,15 @@
       </div>
     </section>
 
-    <!-- SIMPLIFIED COMBAT HUD -->
+    <!-- SHARED VIRTUAL JOYSTICK (Works in Campus, Training AND Action Combat!) -->
+    <div id="touch-joystick-zone" class="hidden" aria-label="Joystick virtuel">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+      </div>
+      <div class="joystick-hint">BOUGER</div>
+    </div>
+
+    <!-- ACTION-JRPG 3D COMBAT HUD (FF7 REMAKE / P5 STRIKERS STYLE) -->
     <section id="combat-hud" class="hidden">
       <div class="boss-hud">
         <div class="boss-header">
@@ -269,49 +315,50 @@
         </div>
         <div class="bar-track boss-hp-track">
           <div class="bar-fill boss-hp-fill" id="boss-hp-fill"></div>
-          <span class="bar-label" id="boss-hp-text">240 / 240</span>
+          <span class="bar-label" id="boss-hp-text">320 / 320</span>
         </div>
-        <div class="boss-charge-row">
-          <span id="boss-cue-text">Utilise 🗡️ ÉPÉE !</span>
-          <div class="boss-charge-wrap">
-            <small>ATTAQUE</small>
-            <div class="mini-track">
-              <div class="mini-fill" id="boss-charge-fill"></div>
-            </div>
+        <div class="stagger-row">
+          <small>CHOC</small>
+          <div class="bar-track small-track">
+            <div class="bar-fill stagger-fill" id="boss-stagger-fill"></div>
           </div>
+          <small id="boss-cue-text">Utilise 🗡️ ÉPÉE !</small>
         </div>
       </div>
 
       <div class="combat-ticker" id="combat-status-text">
-        Frappe sur la FAIBLESSE indiquée !
+        ⚔️ FRAPPE (Clic/J) pour charger l'ATB · 💨 ESQUIVE (Espace) les zones rouges !
       </div>
 
-      <!-- Simplified 3-Attack Deck + Guard + Ultime -->
-      <div class="command-deck">
-        <button class="cmd-btn" data-move="0" id="cmd-0" type="button">
-          <span class="cmd-key">1</span>
-          <div class="cmd-info">
+      <!-- Real-Time Action Buttons + ATB Skills Deck (Bottom Right for Right Thumb!) -->
+      <div class="action-combat-pad">
+        <div class="action-main-row">
+          <button class="act-strike-btn" id="cmd-strike" type="button">
+            ⚔️ FRAPPER
+            <small>Combo · +ATB</small>
+          </button>
+          <button class="act-dodge-btn" id="cmd-dodge" type="button">
+            💨 ESQUIVE
+            <small>Espace · Contre</small>
+          </button>
+        </div>
+        <div class="atb-skill-row">
+          <button class="cmd-btn compact-cmd" data-move="0" id="cmd-0" type="button">
             <strong id="cmd-name-0">🗡️ ÉPÉE</strong>
-            <small id="cmd-tag-0">Cible : Au sol</small>
-          </div>
-          <span class="weak-badge hidden" id="weak-0">FAIBLESSE !</span>
-        </button>
-        <button class="cmd-btn" data-move="1" id="cmd-1" type="button">
-          <span class="cmd-key">2</span>
-          <div class="cmd-info">
+            <small id="cmd-tag-0">Au sol</small>
+            <span class="weak-badge hidden" id="weak-0">FAIBLE!</span>
+          </button>
+          <button class="cmd-btn compact-cmd" data-move="1" id="cmd-1" type="button">
             <strong id="cmd-name-1">🏹 ARC</strong>
-            <small id="cmd-tag-1">Cible : En vol</small>
-          </div>
-          <span class="weak-badge hidden" id="weak-1">FAIBLESSE !</span>
-        </button>
-        <button class="cmd-btn" data-move="2" id="cmd-2" type="button">
-          <span class="cmd-key">3</span>
-          <div class="cmd-info">
+            <small id="cmd-tag-1">En vol</small>
+            <span class="weak-badge hidden" id="weak-1">FAIBLE!</span>
+          </button>
+          <button class="cmd-btn compact-cmd" data-move="2" id="cmd-2" type="button">
             <strong id="cmd-name-2">💥 CHOC</strong>
-            <small id="cmd-tag-2">Cible : Bouclier</small>
-          </div>
-          <span class="weak-badge hidden" id="weak-2">FAIBLESSE !</span>
-        </button>
+            <small id="cmd-tag-2">Bouclier</small>
+            <span class="weak-badge hidden" id="weak-2">FAIBLE!</span>
+          </button>
+        </div>
         <div class="cmd-row-secondary">
           <button class="cmd-guard" id="cmd-guard" type="button">
             🛡️ PARER
@@ -322,8 +369,8 @@
         </div>
       </div>
 
-      <!-- Hero Status Card -->
-      <div class="hero-card">
+      <!-- Compact Hero Status Card (Top Left during Combat) -->
+      <div class="hero-card combat-hero-card">
         <img id="hud-hero-portrait" src="assets/art/p0.webp" alt="" />
         <div class="hero-stats">
           <div class="hero-name-row">
@@ -338,13 +385,13 @@
             </div>
           </div>
           <div class="stat-line">
-            <small>ACTION</small>
+            <small>ATB</small>
             <div class="bar-track small-track">
               <div class="bar-fill atb-fill" id="hero-atb-fill"></div>
             </div>
           </div>
           <div class="stat-line">
-            <small>ULTIME</small>
+            <small>ULT</small>
             <div class="bar-track small-track">
               <div class="bar-fill rupt-fill" id="hero-rupt-fill"></div>
             </div>

@@ -21,6 +21,8 @@ export interface CharacterRig {
     speed: number,
     attackPhase?: number,
     guarding?: boolean,
+    dashing?: boolean,
+    comboStep?: number,
   ) => void;
 }
 
@@ -37,6 +39,19 @@ const PRESET_MODELS: Record<
 
 const sharedLoader = new GLTFLoader();
 sharedLoader.register((parser) => new VRMLoaderPlugin(parser));
+
+function lerpBoneRot(
+  bone: THREE.Object3D | null | undefined,
+  tx: number,
+  ty: number,
+  tz: number,
+  alpha: number,
+) {
+  if (!bone) return;
+  bone.rotation.x += (tx - bone.rotation.x) * alpha;
+  bone.rotation.y += (ty - bone.rotation.y) * alpha;
+  bone.rotation.z += (tz - bone.rotation.z) * alpha;
+}
 
 function buildWeaponSet(accentColor: number): {
   weaponGroup: THREE.Group;
@@ -140,7 +155,6 @@ export function createCharacterRig(
   const modelHolder = new THREE.Group();
   root.add(modelHolder);
 
-  // Subtle holographic summoning crystal while async VRM/GLB streams in
   const loadingBeacon = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.32, 0),
     new THREE.MeshBasicMaterial({
@@ -158,7 +172,7 @@ export function createCharacterRig(
     new THREE.MeshBasicMaterial({
       color: cfg.accent,
       transparent: true,
-      opacity: isNpc ? 0.3 : 0.62,
+      opacity: isNpc ? 0.28 : 0.58,
       side: THREE.DoubleSide,
     }),
   );
@@ -175,6 +189,10 @@ export function createCharacterRig(
     run?: THREE.AnimationAction;
   } = {};
   let currentGlbState: "idle" | "walk" | "run" = "idle";
+
+  // Smooth continuous locomotion state (ZERO snapping!)
+  let animPhase = 0;
+  let smoothSpeed = 0;
   let blinkTimer = 1.8 + Math.random() * 2.5;
   let blinkPhase = 0;
 
@@ -188,7 +206,6 @@ export function createCharacterRig(
     try {
       const gltf = await sharedLoader.loadAsync(url);
 
-      // Clean up any previous loaded model
       while (modelHolder.children.length > 0) {
         modelHolder.remove(modelHolder.children[0]);
       }
@@ -198,7 +215,6 @@ export function createCharacterRig(
 
       const vrm = gltf.userData.vrm as VRM | undefined;
       if (vrm) {
-        // Normalize VRM 0.x orientation to face +Z
         VRMUtils.rotateVRM0(vrm);
         vrm.scene.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
@@ -211,7 +227,6 @@ export function createCharacterRig(
         modelHolder.add(vrm.scene);
         activeVrm = vrm;
 
-        // Attach weapon directly to the real 3D VRM right hand bone!
         if (!isNpc) {
           const rightHand = vrm.humanoid?.getNormalizedBoneNode(
             VRMHumanBoneName.RightHand,
@@ -222,7 +237,6 @@ export function createCharacterRig(
           }
         }
       } else {
-        // Standard GLB / Mixamo / Blender rigged model support!
         const sceneObj = gltf.scene;
         const box = new THREE.Box3().setFromObject(sceneObj);
         const size = new THREE.Vector3();
@@ -264,7 +278,6 @@ export function createCharacterRig(
     }
   };
 
-  // Start loading immediately
   void loadModelUrl(customUrl || cfg.url);
 
   const updateAnim = (
@@ -273,6 +286,8 @@ export function createCharacterRig(
     speed: number,
     attackPhase = 0,
     guarding = false,
+    dashing = false,
+    comboStep = 0,
   ) => {
     auraRing.rotation.z = time * 0.65;
     if (loadingBeacon.visible) {
@@ -280,16 +295,19 @@ export function createCharacterRig(
       loadingBeacon.rotation.x = time * 1.3;
     }
 
+    // Smooth speed blending so walk <-> sprint <-> idle NEVER snaps!
+    smoothSpeed += (speed - smoothSpeed) * Math.min(1, dt * 11);
+
     if (activeMixer) {
       activeMixer.update(dt);
       const nextState: "idle" | "walk" | "run" =
-        speed > 7.5 ? "run" : speed > 0.25 ? "walk" : "idle";
+        smoothSpeed > 7.5 ? "run" : smoothSpeed > 0.3 ? "walk" : "idle";
       if (nextState !== currentGlbState) {
         const prev = glbActions[currentGlbState];
         const next = glbActions[nextState];
         if (next && prev && next !== prev) {
-          next.reset().fadeIn(0.2).play();
-          prev.fadeOut(0.2);
+          next.reset().fadeIn(0.22).play();
+          prev.fadeOut(0.22);
         }
         currentGlbState = nextState;
       }
@@ -311,84 +329,153 @@ export function createCharacterRig(
     const rLowerArm = bone(VRMHumanBoneName.RightLowerArm);
     const lUpperLeg = bone(VRMHumanBoneName.LeftUpperLeg);
     const lLowerLeg = bone(VRMHumanBoneName.LeftLowerLeg);
+    const lFoot = bone(VRMHumanBoneName.LeftFoot);
     const rUpperLeg = bone(VRMHumanBoneName.RightUpperLeg);
     const rLowerLeg = bone(VRMHumanBoneName.RightLowerLeg);
+    const rFoot = bone(VRMHumanBoneName.RightFoot);
 
-    const moving = speed > 0.25;
-    const sprinting = speed > 7.8;
-    const freq = sprinting ? 12.0 : 8.2;
-    const stride = moving ? Math.sin(time * freq) : 0;
-    const amp = moving ? Math.min(0.75, speed * 0.085) : 0;
+    // Continuous gait phase integration (NEVER time * freq!)
+    const moveBlend = Math.min(1, smoothSpeed / 3.2);
+    const sprintBlend = Math.max(0, Math.min(1, (smoothSpeed - 5.5) / 5.5));
+    const phaseRate = 5.2 + smoothSpeed * 0.68;
+    animPhase += dt * phaseRate * moveBlend;
 
-    // Legs & Knees (Real anatomical knee bend while running!)
-    if (moving) {
-      if (lUpperLeg) lUpperLeg.rotation.set(-stride * amp, 0, 0);
-      if (rUpperLeg) rUpperLeg.rotation.set(stride * amp, 0, 0);
-      if (lLowerLeg) {
-        lLowerLeg.rotation.x = Math.max(0, Math.cos(time * freq) * amp * 1.15);
-      }
-      if (rLowerLeg) {
-        rLowerLeg.rotation.x = Math.max(0, -Math.cos(time * freq) * amp * 1.15);
-      }
-      modelHolder.position.y = Math.abs(Math.cos(time * freq)) * 0.055;
-      if (spine) spine.rotation.x = sprinting ? 0.2 : 0.1;
+    const s = Math.sin(animPhase);
+    const c = Math.cos(animPhase);
+    const strideAmp = (0.42 + sprintBlend * 0.36) * moveBlend;
+    const boneAlpha = Math.min(1, dt * (attackPhase > 0 || dashing ? 18 : 12));
+
+    // Smooth vertical bounce & forward lean
+    const targetBob = dashing
+      ? 0.08
+      : Math.abs(c) * (0.032 + sprintBlend * 0.032) * moveBlend;
+    modelHolder.position.y +=
+      (targetBob - modelHolder.position.y) * Math.min(1, dt * 14);
+
+    // Subtle hip twist counter-rotating against upper chest during stride
+    lerpBoneRot(
+      hips,
+      dashing ? 0.32 : 0,
+      s * 0.14 * moveBlend,
+      -c * 0.035 * moveBlend,
+      boneAlpha,
+    );
+
+    // Legs, Knees & Ankles
+    if (dashing) {
+      lerpBoneRot(lUpperLeg, -0.55, 0, -0.05, boneAlpha);
+      lerpBoneRot(lLowerLeg, 0.85, 0, 0, boneAlpha);
+      lerpBoneRot(rUpperLeg, 0.62, 0, 0.05, boneAlpha);
+      lerpBoneRot(rLowerLeg, 0.45, 0, 0, boneAlpha);
     } else {
-      modelHolder.position.y = 0;
-      // Natural Persona-style relaxed heroic stance
-      if (lUpperLeg) lUpperLeg.rotation.set(-0.04, 0.08, -0.05);
-      if (rUpperLeg) rUpperLeg.rotation.set(0.05, -0.08, 0.05);
-      if (lLowerLeg) lLowerLeg.rotation.x = 0.05;
-      if (rLowerLeg) rLowerLeg.rotation.x = 0.04;
-      if (spine) spine.rotation.set(Math.sin(time * 2.1) * 0.025, 0, 0);
+      const lLegX = THREE.MathUtils.lerp(-0.04, -s * strideAmp, moveBlend);
+      const rLegX = THREE.MathUtils.lerp(0.04, s * strideAmp, moveBlend);
+      const lKneeX = THREE.MathUtils.lerp(
+        0.05,
+        Math.max(0.04, (c * 0.5 + 0.5) * strideAmp * 1.45),
+        moveBlend,
+      );
+      const rKneeX = THREE.MathUtils.lerp(
+        0.04,
+        Math.max(0.04, (-c * 0.5 + 0.5) * strideAmp * 1.45),
+        moveBlend,
+      );
+
+      lerpBoneRot(
+        lUpperLeg,
+        lLegX,
+        THREE.MathUtils.lerp(0.07, 0, moveBlend),
+        THREE.MathUtils.lerp(-0.04, 0, moveBlend),
+        boneAlpha,
+      );
+      lerpBoneRot(
+        rUpperLeg,
+        rLegX,
+        THREE.MathUtils.lerp(-0.07, 0, moveBlend),
+        THREE.MathUtils.lerp(0.04, 0, moveBlend),
+        boneAlpha,
+      );
+      lerpBoneRot(lLowerLeg, lKneeX, 0, 0, boneAlpha);
+      lerpBoneRot(rLowerLeg, rKneeX, 0, 0, boneAlpha);
+      lerpBoneRot(lFoot, -lKneeX * 0.35, 0, 0, boneAlpha);
+      lerpBoneRot(rFoot, -rKneeX * 0.35, 0, 0, boneAlpha);
     }
 
-    if (chest) {
-      chest.rotation.set(Math.sin(time * 2.1) * 0.02, 0, 0);
-    }
-    if (head) {
-      head.rotation.set(
-        Math.sin(time * 1.4) * 0.03,
-        moving ? 0 : Math.sin(time * 0.9) * 0.11,
+    // Spine, Chest & Head
+    const breath = Math.sin(time * 2.1) * 0.02;
+    const targetSpineX = dashing
+      ? 0.35
+      : THREE.MathUtils.lerp(breath, 0.08 + sprintBlend * 0.16, moveBlend);
+    const targetSpineY =
+      attackPhase > 0
+        ? (comboStep % 2 === 0 ? -0.55 : 0.55) * Math.sin(attackPhase * Math.PI)
+        : -s * 0.16 * moveBlend;
+    lerpBoneRot(spine, targetSpineX, targetSpineY, 0, boneAlpha);
+    lerpBoneRot(chest, breath * 0.8, -s * 0.1 * moveBlend, 0, boneAlpha);
+    lerpBoneRot(
+      head,
+      THREE.MathUtils.lerp(Math.sin(time * 1.4) * 0.025, -0.06, moveBlend),
+      THREE.MathUtils.lerp(Math.sin(time * 0.85) * 0.1, 0, moveBlend),
+      0,
+      boneAlpha,
+    );
+
+    // Arms (smoothly blended between idle, walk/sprint swing, dash, guard & 3-hit combo!)
+    if (attackPhase > 0) {
+      const swing = Math.sin(attackPhase * Math.PI);
+      const dir = comboStep % 2 === 0 ? 1 : -1;
+      lerpBoneRot(
+        rUpperArm,
+        -1.55 * swing,
+        -0.45 * dir * swing,
+        -0.65,
+        boneAlpha,
+      );
+      lerpBoneRot(rLowerArm, 0, 0.45, 0, boneAlpha);
+      lerpBoneRot(lUpperArm, 0.45 * swing, 0, 1.15, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -0.45, 0, boneAlpha);
+    } else if (guarding) {
+      lerpBoneRot(rUpperArm, -1.05, 0.45, -0.65, boneAlpha);
+      lerpBoneRot(rLowerArm, 0, 1.25, 0, boneAlpha);
+      lerpBoneRot(lUpperArm, -1.0, -0.45, 0.65, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -1.25, 0, boneAlpha);
+    } else if (dashing) {
+      lerpBoneRot(lUpperArm, 0.72, 0, 1.18, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -0.55, 0, boneAlpha);
+      lerpBoneRot(rUpperArm, 0.72, 0, -1.18, boneAlpha);
+      lerpBoneRot(rLowerArm, 0, 0.55, 0, boneAlpha);
+    } else {
+      const armAmp = (0.48 + sprintBlend * 0.42) * moveBlend;
+      const elbowBend = THREE.MathUtils.lerp(
+        0.22,
+        0.55 + sprintBlend * 0.45,
+        moveBlend,
+      );
+      lerpBoneRot(
+        lUpperArm,
+        THREE.MathUtils.lerp(0.05, s * armAmp, moveBlend),
         0,
+        1.26 - breath,
+        boneAlpha,
+      );
+      lerpBoneRot(lLowerArm, 0, -elbowBend, 0, boneAlpha);
+      lerpBoneRot(
+        rUpperArm,
+        THREE.MathUtils.lerp(isNpc ? 0.05 : -0.14, -s * armAmp, moveBlend),
+        0,
+        -1.24 + breath,
+        boneAlpha,
+      );
+      lerpBoneRot(
+        rLowerArm,
+        0,
+        isNpc ? elbowBend : Math.max(0.36, elbowBend),
+        0,
+        boneAlpha,
       );
     }
 
-    // Arms & Combat Poses
-    // Verified visually on @pixiv/three-vrm normalized bones: LeftUpperArm down = +Z, RightUpperArm down = -Z!
-    if (attackPhase > 0) {
-      const swing = Math.sin(attackPhase * Math.PI);
-      if (rUpperArm) rUpperArm.rotation.set(-1.5 * swing, -0.35 * swing, -0.65);
-      if (rLowerArm) rLowerArm.rotation.set(0, 0.45, 0);
-      if (lUpperArm) lUpperArm.rotation.set(0.45 * swing, 0, 1.15);
-      if (lLowerArm) lLowerArm.rotation.set(0, -0.4, 0);
-      if (spine) spine.rotation.y = -0.45 * swing;
-    } else if (guarding) {
-      if (rUpperArm) rUpperArm.rotation.set(-1.05, 0.45, -0.65);
-      if (rLowerArm) rLowerArm.rotation.set(0, 1.25, 0);
-      if (lUpperArm) lUpperArm.rotation.set(-1.0, -0.45, 0.65);
-      if (lLowerArm) lLowerArm.rotation.set(0, -1.25, 0);
-    } else if (moving) {
-      if (lUpperArm) lUpperArm.rotation.set(stride * amp * 0.85, 0, 1.25);
-      if (lLowerArm) lLowerArm.rotation.set(0, -0.42, 0);
-      if (rUpperArm) rUpperArm.rotation.set(-stride * amp * 0.85, 0, -1.25);
-      if (rLowerArm) rLowerArm.rotation.set(0, 0.42, 0);
-    } else {
-      // Natural relaxed anime arms down at sides with soft elbow bend
-      if (lUpperArm) {
-        lUpperArm.rotation.set(0.05, 0, 1.26 - Math.sin(time * 2.1) * 0.025);
-      }
-      if (lLowerArm) lLowerArm.rotation.set(0, -0.22, 0);
-      if (rUpperArm) {
-        rUpperArm.rotation.set(
-          isNpc ? 0.05 : -0.14,
-          0,
-          -1.24 + Math.sin(time * 2.1) * 0.025,
-        );
-      }
-      if (rLowerArm) rLowerArm.rotation.set(0, isNpc ? 0.22 : 0.38, 0);
-    }
-
-    // Natural VRM facial blinking + subtle smile
+    // Natural VRM facial blinking + combat expressions
     if (activeVrm.expressionManager) {
       blinkTimer -= dt;
       if (blinkTimer <= 0) {
@@ -409,15 +496,14 @@ export function createCharacterRig(
       }
       activeVrm.expressionManager.setValue(
         VRMExpressionPresetName.Happy,
-        attackPhase > 0 ? 0.0 : 0.18,
+        attackPhase > 0 || dashing ? 0.0 : 0.16,
       );
       activeVrm.expressionManager.setValue(
         VRMExpressionPresetName.Angry,
-        attackPhase > 0 ? 0.65 : 0.0,
+        attackPhase > 0 || dashing ? 0.65 : 0.0,
       );
     }
 
-    // Update VRM spring bones (real flowing hair & clothes physics!)
     activeVrm.update(dt);
   };
 

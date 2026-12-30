@@ -20,7 +20,7 @@ import {
   CodeReviewMission,
 } from "./game/lessons";
 import { SoundEngine } from "./audio/sound";
-import { CampusWorld, ZoneInteractable } from "./world/campus";
+import { CampusWorld, TrainingState, ZoneInteractable } from "./world/campus";
 import { CombatArena, FloatingPop } from "./combat/arena";
 
 type GameMode = "title" | "campus" | "combat";
@@ -55,13 +55,14 @@ class DevonaGame {
   private socialBond = 0;
   private initialUltime = 35;
 
-  // Interactive Code Review / Bug Hunt state
+  // Interactive Code Review / Bug Hunt & Training state
   private nextMissionIdx = 0;
   private completedMissions = new Set<number>();
   private activeMission: CodeReviewMission | null = null;
   private activeMissionIsReview = false;
   private patchedLineNums = new Set<number>();
   private inspectingLineNum: number | null = null;
+  private pendingTrainingResult: TrainingState | null = null;
 
   private campus: CampusWorld;
   private combat: CombatArena | null = null;
@@ -70,6 +71,7 @@ class DevonaGame {
   private mapOpen = false;
   private lessonOpen = false;
   private notebookOpen = false;
+  private trainingResultOpen = false;
 
   // Input state
   private keys = new Set<string>();
@@ -103,6 +105,8 @@ class DevonaGame {
   private elPromptLabel = document.getElementById("prompt-label")!;
   private elPromptSub = document.getElementById("prompt-sub")!;
   private elTouchInteract = document.getElementById("btn-touch-interact")!;
+  private elTrainingHud = document.getElementById("training-hud")!;
+  private elTrainingResult = document.getElementById("training-result")!;
   private elJoyZone = document.getElementById("touch-joystick-zone")!;
   private elJoyBase = document.getElementById("joystick-base")!;
   private elJoyKnob = document.getElementById("joystick-knob")!;
@@ -158,6 +162,14 @@ class DevonaGame {
     this.composer.addPass(new OutputPass());
 
     this.campus = new CampusWorld(HEROES[this.heroIndex]);
+    this.campus.onTrainingUpdate = (st) => this.updateTrainingHud(st);
+    this.campus.onTrainingComplete = (st) => this.showTrainingResult(st);
+    this.campus.onTrainingSfx = (kind) => {
+      if (kind === "hit") this.sound.slash(true);
+      else if (kind === "dash") this.sound.uiClick();
+      else if (kind === "hurt") this.sound.hitPlayer();
+      else this.sound.terminalSync();
+    };
     this.scene.add(this.campus.group);
 
     this.buildHeroSelector();
@@ -173,7 +185,8 @@ class DevonaGame {
       this.dialogueOpen ||
       this.mapOpen ||
       this.lessonOpen ||
-      this.notebookOpen
+      this.notebookOpen ||
+      this.trainingResultOpen
     );
   }
 
@@ -197,7 +210,6 @@ class DevonaGame {
       if (f) loadFile(f);
     });
 
-    // Drag & drop any .vrm or .glb right onto the game window!
     window.addEventListener("dragover", (e) => e.preventDefault());
     window.addEventListener("drop", (e) => {
       e.preventDefault();
@@ -265,7 +277,7 @@ class DevonaGame {
 
     this.elJoyZone.addEventListener("pointerdown", (e) => {
       if (
-        this.mode !== "campus" ||
+        (this.mode !== "campus" && this.mode !== "combat") ||
         this.joyPointerId !== null ||
         this.anyModalOpen
       )
@@ -315,26 +327,41 @@ class DevonaGame {
           this.toggleMap(false);
           return;
         }
+        if (code === "Space" && !this.anyModalOpen) {
+          e.preventDefault();
+          this.campus.triggerDash();
+          return;
+        }
+        if (code === "KeyJ" && this.campus.trainingActive) {
+          this.campus.triggerPlazaStrike();
+          return;
+        }
         if (code === "KeyM" || code === "Tab") {
-          if (!this.lessonOpen && !this.notebookOpen) {
+          if (!this.lessonOpen && !this.notebookOpen && !this.campus.trainingActive) {
             e.preventDefault();
             this.toggleMap();
           }
           return;
         }
-        if (code === "KeyE" || code === "Space" || code === "Enter") {
+        if (code === "KeyE" || code === "Enter") {
           if (this.dialogueOpen) this.closeDialogue();
+          else if (this.campus.trainingActive) this.campus.triggerPlazaStrike();
           else if (!this.anyModalOpen && this.activeInteractable)
             this.handleInteraction(this.activeInteractable);
         }
       } else if (this.mode === "combat" && this.combat) {
+        if (code === "Space") {
+          e.preventDefault();
+          this.combat.triggerDash();
+        }
+        if (code === "KeyJ" || code === "KeyF") this.combat.triggerLightAttack();
         if (code === "Digit1" || code === "Numpad1") this.combat.executeMove(0);
         if (code === "Digit2" || code === "Numpad2") this.combat.executeMove(1);
         if (code === "Digit3" || code === "Numpad3") this.combat.executeMove(2);
         if (code === "ShiftLeft" || code === "ShiftRight" || code === "Digit4") {
           this.combat.triggerGuard();
         }
-        if (code === "KeyR" || code === "Space") {
+        if (code === "KeyR") {
           this.combat.executeRupture();
         }
       }
@@ -344,9 +371,13 @@ class DevonaGame {
       this.keys.delete(e.code);
     });
 
-    // Multi-touch camera orbit on canvas
+    // Multi-touch camera orbit on canvas + click-to-attack in combat!
     const canvas = this.renderer.domElement;
     canvas.addEventListener("pointerdown", (e) => {
+      if (this.mode === "combat" && this.combat && e.pointerType === "mouse") {
+        this.combat.triggerLightAttack();
+        return;
+      }
       if (
         this.mode !== "campus" ||
         this.camPointerId !== null ||
@@ -375,7 +406,11 @@ class DevonaGame {
     window.addEventListener("pointerup", endCamDrag);
     window.addEventListener("pointercancel", endCamDrag);
 
-    // Touch & Click Interaction
+    // Campus Touch Dash & Interact
+    document.getElementById("btn-touch-dash")!.addEventListener("click", () => {
+      this.campus.triggerDash();
+    });
+
     const triggerInteract = () => {
       if (this.dialogueOpen) this.closeDialogue();
       else if (!this.anyModalOpen && this.activeInteractable)
@@ -383,6 +418,35 @@ class DevonaGame {
     };
     this.elTouchInteract.addEventListener("click", triggerInteract);
     this.elPrompt.addEventListener("click", triggerInteract);
+
+    // Training Challenge Result Modal Buttons
+    document.getElementById("btn-tr-claim")!.addEventListener("click", () => {
+      const res = this.pendingTrainingResult;
+      this.trainingResultOpen = false;
+      this.elTrainingResult.classList.add("hidden");
+      this.elTrainingHud.classList.add("hidden");
+      if (res) {
+        this.bonusAtk += res.atkReward;
+        this.bonusMaxHp += res.hpReward;
+        this.advanceTimeSlot(
+          `🏆 ENTRAÎNEMENT RANG ${res.rank} · +${res.atkReward} ATQ & +${res.hpReward} PV !`,
+        );
+      }
+    });
+
+    document.getElementById("btn-tr-retry")!.addEventListener("click", () => {
+      this.trainingResultOpen = false;
+      this.elTrainingResult.classList.add("hidden");
+      this.startTrainingMode();
+    });
+
+    // Action-JRPG Combat Strike & Dodge buttons
+    document.getElementById("cmd-strike")!.addEventListener("click", () => {
+      this.combat?.triggerLightAttack();
+    });
+    document.getElementById("cmd-dodge")!.addEventListener("click", () => {
+      this.combat?.triggerDash();
+    });
 
     // Notebook & Map modals
     this.elNotebookBtn.addEventListener("click", () => this.toggleNotebook());
@@ -774,27 +838,56 @@ class DevonaGame {
     });
   }
 
+  private startTrainingMode() {
+    this.elTrainingHud.classList.remove("hidden");
+    this.elTrainingResult.classList.add("hidden");
+    this.campus.startTrainingChallenge();
+  }
+
+  private updateTrainingHud(st: TrainingState) {
+    document.getElementById("tr-timer")!.textContent = `${st.timeLeft.toFixed(1)}s`;
+    document.getElementById("tr-score")!.textContent = String(st.score);
+    document.getElementById("tr-combo")!.textContent = `x${st.combo}`;
+    document.getElementById("tr-rank")!.textContent = st.rank;
+    if (st.eventText) {
+      document.getElementById("tr-event")!.textContent = st.eventText;
+    }
+  }
+
+  private showTrainingResult(st: TrainingState) {
+    this.pendingTrainingResult = st;
+    this.trainingResultOpen = true;
+    document.getElementById("tr-res-title")!.textContent = `RANG ${st.rank} !`;
+    document.getElementById("tr-res-desc")!.textContent =
+      `Score : ${st.score} cristaux détruits (Combo max x${st.combo}). Récompense gagnée : +${st.atkReward} ATQ & +${st.hpReward} PV Max !`;
+    this.elTrainingResult.classList.remove("hidden");
+  }
+
   private enterCampus(zone: ZoneId = "plaza") {
     this.flashTransition(() => {
       if (this.combat) {
         this.scene.remove(this.combat.group);
         this.combat = null;
       }
+      this.campus.stopTrainingChallenge();
       this.campus.group.visible = true;
       this.campus.setZone(zone);
       this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0065);
       this.scene.background = new THREE.Color(0x38bdf8);
-      this.bloomPass.strength = 0.34;
-      this.bloomPass.threshold = 0.88;
+      this.bloomPass.strength = 0.26;
+      this.bloomPass.threshold = 0.92;
       this.mode = "campus";
 
       this.elTitle.classList.add("hidden");
       this.elCombatHud.classList.add("hidden");
       this.elResult.classList.add("hidden");
+      this.elTrainingHud.classList.add("hidden");
+      this.elTrainingResult.classList.add("hidden");
       this.elBackCampus.classList.add("hidden");
       this.elMapBtn.classList.remove("hidden");
       this.elNotebookBtn.classList.remove("hidden");
       this.elCampusHud.classList.remove("hidden");
+      this.elJoyZone.classList.remove("hidden");
 
       this.refreshCalendarHud();
       this.sound.playTrack("campus");
@@ -808,6 +901,7 @@ class DevonaGame {
       this.closeLessonModal();
       this.toggleNotebook(false);
       this.toggleMap(false);
+      this.campus.stopTrainingChallenge();
       this.campus.group.visible = false;
       if (this.combat) {
         this.scene.remove(this.combat.group);
@@ -830,8 +924,8 @@ class DevonaGame {
 
       this.scene.fog = new THREE.FogExp2(0x160726, 0.015);
       this.scene.background = new THREE.Color(0x0c0416);
-      this.bloomPass.strength = 0.72;
-      this.bloomPass.threshold = 0.68;
+      this.bloomPass.strength = 0.65;
+      this.bloomPass.threshold = 0.72;
       this.mode = "combat";
 
       document.getElementById("boss-name")!.textContent = ch.bossName;
@@ -843,8 +937,7 @@ class DevonaGame {
       SIMPLE_MOVES.forEach((m, idx) => {
         document.getElementById(`cmd-name-${idx}`)!.textContent =
           `${m.icon} ${m.name}`;
-        document.getElementById(`cmd-tag-${idx}`)!.textContent =
-          `Cible : ${m.counterLabel}`;
+        document.getElementById(`cmd-tag-${idx}`)!.textContent = m.counterLabel;
       });
 
       this.elTitle.classList.add("hidden");
@@ -853,6 +946,7 @@ class DevonaGame {
       this.elNotebookBtn.classList.add("hidden");
       this.elResult.classList.add("hidden");
       this.elCombatHud.classList.remove("hidden");
+      this.elJoyZone.classList.remove("hidden");
       this.elBackCampus.classList.remove("hidden");
       this.sound.playTrack("faille");
     });
@@ -882,9 +976,8 @@ class DevonaGame {
         this.initialUltime = Math.min(100, this.initialUltime + 20);
         this.advanceTimeSlot(`☕ LIEN NOX RANG ${this.socialBond} · +20 PV !`);
       } else if (item.activityId === "train") {
-        this.bonusAtk += 4;
-        this.bonusMaxHp += 10;
-        this.advanceTimeSlot("⚔️ ENTRAÎNEMENT · +4 ATQ & +10 PV !");
+        // Launch REAL 20-second 3D Training Action Minigame on the Plaza!
+        this.startTrainingMode();
       }
     }
   }
@@ -940,11 +1033,14 @@ class DevonaGame {
       if (justPressed(0) && !this.anyModalOpen && this.activeInteractable) {
         this.handleInteraction(this.activeInteractable);
       }
+      if (justPressed(1)) this.campus.triggerDash();
+      if (justPressed(2)) this.campus.triggerPlazaStrike();
       if (justPressed(5) && !this.lessonOpen) this.toggleMap();
     } else if (this.mode === "combat" && this.combat) {
-      if (justPressed(2)) this.combat.executeMove(0);
+      if (justPressed(2)) this.combat.triggerLightAttack(); // Square = Combo Attack!
+      if (justPressed(1)) this.combat.triggerDash(); // Circle = Dodge!
       if (justPressed(3)) this.combat.executeMove(1);
-      if (justPressed(1)) this.combat.executeMove(2);
+      if (justPressed(0)) this.combat.executeMove(0);
       if (justPressed(4) || justPressed(6)) this.combat.triggerGuard();
       if (justPressed(5) || justPressed(7)) this.combat.executeRupture();
     }
@@ -963,17 +1059,17 @@ class DevonaGame {
       `${(snap.bossHp / snap.bossMaxHp) * 100}%`;
     document.getElementById("boss-hp-text")!.textContent =
       `${snap.bossHp} / ${snap.bossMaxHp}`;
+    (document.getElementById("boss-stagger-fill") as HTMLElement).style.width =
+      `${snap.stagger}%`;
 
     const formPill = document.getElementById("boss-form-pill") as HTMLElement;
-    formPill.textContent = snap.staggered ? "🔥 ÉTOURDI !" : form.name;
+    formPill.textContent = snap.staggered ? "🔥 EN CHOC !" : form.name;
     formPill.style.borderColor = snap.staggered ? "#ff2a6d" : form.colorHex;
     formPill.style.color = snap.staggered ? "#ff2a6d" : form.colorHex;
 
     document.getElementById("boss-cue-text")!.textContent = snap.staggered
-      ? "Toutes les attaques font FAIBLESSE !"
+      ? "CRITIQUE x1.5 !"
       : form.shortCue;
-    (document.getElementById("boss-charge-fill") as HTMLElement).style.width =
-      `${snap.bossCharge}%`;
     document.getElementById("combat-status-text")!.textContent =
       snap.statusText;
 
@@ -1030,27 +1126,26 @@ class DevonaGame {
     this.elapsed += dt;
 
     const pad = this.pollGamepad();
+    let moveX = pad.moveX + this.joyMoveX;
+    let moveZ = pad.moveZ + this.joyMoveZ;
+    let camTurn = pad.camTurn;
+
+    if (!this.anyModalOpen && (this.mode === "campus" || this.mode === "combat")) {
+      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) moveZ -= 1;
+      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) moveZ += 1;
+      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) moveX -= 1;
+      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) moveX += 1;
+      if (this.keys.has("KeyQ")) camTurn -= 1;
+      if (this.keys.has("KeyC")) camTurn += 1;
+    }
+
+    const sprint =
+      pad.sprint ||
+      this.joySprint ||
+      this.keys.has("ShiftLeft") ||
+      this.keys.has("ShiftRight");
 
     if (this.mode === "title" || this.mode === "campus") {
-      let moveX = pad.moveX + this.joyMoveX;
-      let moveZ = pad.moveZ + this.joyMoveZ;
-      let camTurn = pad.camTurn;
-
-      if (!this.anyModalOpen && this.mode === "campus") {
-        if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) moveZ -= 1;
-        if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) moveZ += 1;
-        if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) moveX -= 1;
-        if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) moveX += 1;
-        if (this.keys.has("KeyQ")) camTurn -= 1;
-        if (this.keys.has("KeyC")) camTurn += 1;
-      }
-
-      const sprint =
-        pad.sprint ||
-        this.joySprint ||
-        this.keys.has("ShiftLeft") ||
-        this.keys.has("ShiftRight");
-
       this.activeInteractable = this.campus.update(
         dt,
         this.elapsed,
@@ -1062,7 +1157,8 @@ class DevonaGame {
       if (
         this.mode === "campus" &&
         this.activeInteractable &&
-        !this.anyModalOpen
+        !this.anyModalOpen &&
+        !this.campus.trainingActive
       ) {
         this.elTouchInteract.classList.remove("hidden");
         this.elTouchInteract.textContent = this.activeInteractable.label;
@@ -1087,7 +1183,11 @@ class DevonaGame {
         this.elTouchInteract.classList.add("hidden");
       }
     } else if (this.mode === "combat" && this.combat) {
-      this.combat.update(dt, this.elapsed, this.camera);
+      this.combat.update(dt, this.elapsed, this.camera, {
+        moveX,
+        moveZ,
+        sprint,
+      });
       this.updateCombatHud();
     }
 

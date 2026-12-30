@@ -23,6 +23,25 @@ export interface ZoneInteractable {
   activityId?: "train" | "class" | "hangout";
 }
 
+export interface TrainingState {
+  active: boolean;
+  timeLeft: number;
+  score: number;
+  combo: number;
+  rank: "S" | "A" | "B" | "C";
+  atkReward: number;
+  hpReward: number;
+  eventText?: string;
+}
+
+interface TrainingTarget {
+  mesh: THREE.Group;
+  x: number;
+  z: number;
+  points: number;
+  color: number;
+}
+
 interface Obstacle {
   x: number;
   z: number;
@@ -37,6 +56,33 @@ export class CampusWorld {
   public cameraYaw = 0;
   public cameraPitch = 0.34;
   public currentZone: ZoneId = "plaza";
+
+  // Smooth console-style movement inertia, dash & damped camera look target
+  private velX = 0;
+  private velZ = 0;
+  private dashTimer = 0;
+  private dashCooldown = 0;
+  private dashDirX = 0;
+  private dashDirZ = -1;
+  private attackAnimTimer = 0;
+  private comboStep = 0;
+  private camLookSmooth = new THREE.Vector3(0, 1.5, 8.5);
+
+  // Real-time 3D Plaza Training Minigame
+  public trainingActive = false;
+  private trainingGroup = new THREE.Group();
+  private trainingTime = 0;
+  private trainingScore = 0;
+  private trainingCombo = 0;
+  private trainingTargets: TrainingTarget[] = [];
+  private shockwaveRing: THREE.Mesh | null = null;
+  private shockwaveRadius = 0;
+  private shockwaveTimer = 3.2;
+  private shockwaveHitThisPulse = false;
+  private burstRings: { mesh: THREE.Mesh; age: number }[] = [];
+  public onTrainingUpdate?: (state: TrainingState) => void;
+  public onTrainingComplete?: (state: TrainingState) => void;
+  public onTrainingSfx?: (kind: "hit" | "dash" | "hurt" | "finish") => void;
 
   private zoneGroups: Record<ZoneId, THREE.Group> = {
     plaza: new THREE.Group(),
@@ -1135,6 +1181,279 @@ export class CampusWorld {
     this.heroLight.color.setHex(hero.accentColor);
   }
 
+  public triggerDash() {
+    if (this.dashCooldown > 0) return;
+    this.dashTimer = 0.24;
+    this.dashCooldown = 0.65;
+    const speedMag = Math.hypot(this.velX, this.velZ);
+    if (speedMag > 0.5) {
+      this.dashDirX = this.velX / speedMag;
+      this.dashDirZ = this.velZ / speedMag;
+    } else {
+      this.dashDirX = Math.sin(this.playerYaw);
+      this.dashDirZ = Math.cos(this.playerYaw);
+    }
+    this.onTrainingSfx?.("dash");
+    this.spawnBurstRing(this.playerPos.x, this.playerPos.z, 0x00f5d4);
+  }
+
+  public triggerPlazaStrike() {
+    if (!this.trainingActive) return;
+    this.attackAnimTimer = 0.32;
+    this.comboStep++;
+    this.checkTrainingTargetHits(3.6);
+  }
+
+  public startTrainingChallenge() {
+    if (this.currentZone !== "plaza") this.setZone("plaza");
+    this.stopTrainingChallenge();
+    if (!this.trainingGroup.parent) {
+      this.zoneGroups.plaza.add(this.trainingGroup);
+    }
+    this.trainingActive = true;
+    this.trainingTime = 20.0;
+    this.trainingScore = 0;
+    this.trainingCombo = 0;
+    this.shockwaveTimer = 2.6;
+    this.shockwaveRadius = 0;
+    this.playerPos.set(0, 0, 9.5);
+    this.velX = 0;
+    this.velZ = 0;
+
+    for (let i = 0; i < 3; i++) {
+      this.spawnTrainingTarget();
+    }
+    this.emitTrainingState("⚡ DÉTRUISEZ LES CRISTAUX ! (ESQUIVEZ LES ONDES ROUGES)");
+  }
+
+  public stopTrainingChallenge() {
+    this.trainingActive = false;
+    while (this.trainingGroup.children.length > 0) {
+      this.trainingGroup.remove(this.trainingGroup.children[0]);
+    }
+    this.trainingTargets = [];
+    this.shockwaveRing = null;
+    this.burstRings = [];
+  }
+
+  private spawnTrainingTarget() {
+    const isGold = Math.random() < 0.28;
+    const color = isGold ? 0xffc300 : 0x00f5d4;
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 6.2 + Math.random() * 9.5;
+    const x = Math.cos(ang) * dist;
+    const z = Math.sin(ang) * dist;
+
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(isGold ? 0.65 : 0.55, 0),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.8,
+        roughness: 0.15,
+      }),
+    );
+    crystal.position.y = 1.45;
+
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.4, 5.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+      }),
+    );
+    beacon.position.y = 2.75;
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.12, 24),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.06;
+
+    g.add(crystal, beacon, ring);
+    this.trainingGroup.add(g);
+    this.trainingTargets.push({
+      mesh: g,
+      x,
+      z,
+      points: isGold ? 2 : 1,
+      color,
+    });
+  }
+
+  private spawnBurstRing(x: number, z: number, color: number) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.35, 0.65, 24),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.14, z);
+    this.trainingGroup.add(ring);
+    this.burstRings.push({ mesh: ring, age: 0 });
+  }
+
+  private checkTrainingTargetHits(hitRadius: number) {
+    for (let i = this.trainingTargets.length - 1; i >= 0; i--) {
+      const t = this.trainingTargets[i];
+      const d = Math.hypot(this.playerPos.x - t.x, this.playerPos.z - t.z);
+      if (d < hitRadius) {
+        this.trainingGroup.remove(t.mesh);
+        this.trainingTargets.splice(i, 1);
+        this.trainingCombo++;
+        this.trainingScore += t.points;
+        this.attackAnimTimer = 0.3;
+        this.comboStep++;
+        this.spawnBurstRing(t.x, t.z, t.color);
+        this.onTrainingSfx?.("hit");
+        this.spawnTrainingTarget();
+        this.emitTrainingState(
+          t.points > 1
+            ? `✨ CRISTAL OR +2 ! (COMBO x${this.trainingCombo})`
+            : `⚡ CIBLE DÉTRUITE ! (COMBO x${this.trainingCombo})`,
+        );
+      }
+    }
+  }
+
+  private computeTrainingResult(eventText?: string): TrainingState {
+    const s = this.trainingScore;
+    let rank: "S" | "A" | "B" | "C" = "C";
+    let atkReward = 3;
+    let hpReward = 5;
+    if (s >= 14) {
+      rank = "S";
+      atkReward = 14;
+      hpReward = 25;
+    } else if (s >= 9) {
+      rank = "A";
+      atkReward = 9;
+      hpReward = 15;
+    } else if (s >= 5) {
+      rank = "B";
+      atkReward = 5;
+      hpReward = 10;
+    }
+    return {
+      active: this.trainingActive,
+      timeLeft: Math.max(0, this.trainingTime),
+      score: s,
+      combo: this.trainingCombo,
+      rank,
+      atkReward,
+      hpReward,
+      eventText,
+    };
+  }
+
+  private emitTrainingState(eventText?: string) {
+    this.onTrainingUpdate?.(this.computeTrainingResult(eventText));
+  }
+
+  private updateTraining(dt: number, time: number) {
+    if (!this.trainingActive) return;
+
+    this.trainingTime -= dt;
+    this.trainingTargets.forEach((t, idx) => {
+      t.mesh.children[0].rotation.y = time * 2.8 + idx;
+      t.mesh.children[0].position.y = 1.45 + Math.sin(time * 4 + idx) * 0.18;
+    });
+
+    // Auto-slash when dashing or running right into a target
+    this.checkTrainingTargetHits(this.dashTimer > 0 ? 2.8 : 2.05);
+
+    // Expanding red shockwave ring from central crystal!
+    this.shockwaveTimer -= dt;
+    if (this.shockwaveTimer <= 0 && !this.shockwaveRing) {
+      this.shockwaveRadius = 2.6;
+      this.shockwaveHitThisPulse = false;
+      this.shockwaveRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.92, 1.0, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0xff2a6d,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+        }),
+      );
+      this.shockwaveRing.rotation.x = -Math.PI / 2;
+      this.shockwaveRing.position.y = 0.12;
+      this.trainingGroup.add(this.shockwaveRing);
+    }
+
+    if (this.shockwaveRing) {
+      this.shockwaveRadius += dt * 7.8;
+      this.shockwaveRing.scale.set(
+        this.shockwaveRadius,
+        this.shockwaveRadius,
+        1,
+      );
+      const playerDist = Math.hypot(this.playerPos.x, this.playerPos.z);
+      if (
+        !this.shockwaveHitThisPulse &&
+        Math.abs(playerDist - this.shockwaveRadius) < 0.72
+      ) {
+        if (this.dashTimer > 0) {
+          this.shockwaveHitThisPulse = true;
+          this.trainingScore += 1;
+          this.onTrainingSfx?.("dash");
+          this.emitTrainingState("💨 ESQUIVE PARFAITE DE L'ONDE ! (+1 PT)");
+        } else {
+          this.shockwaveHitThisPulse = true;
+          this.trainingCombo = 0;
+          this.trainingTime = Math.max(0.1, this.trainingTime - 1.2);
+          this.onTrainingSfx?.("hurt");
+          this.emitTrainingState("💥 TOUCHÉ PAR L'ONDE ! (-1.2s · Esquive avec ESPACE)");
+        }
+      }
+      if (this.shockwaveRadius > 19.5) {
+        this.trainingGroup.remove(this.shockwaveRing);
+        this.shockwaveRing = null;
+        this.shockwaveTimer = 3.2;
+      }
+    }
+
+    // Animate burst rings
+    for (let i = this.burstRings.length - 1; i >= 0; i--) {
+      const b = this.burstRings[i];
+      b.age += dt;
+      const t = b.age / 0.42;
+      if (t >= 1) {
+        this.trainingGroup.remove(b.mesh);
+        this.burstRings.splice(i, 1);
+      } else {
+        const s = 1 + t * 4.5;
+        b.mesh.scale.set(s, s, 1);
+        (b.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      }
+    }
+
+    if (this.trainingTime <= 0) {
+      this.trainingActive = false;
+      const finalState = this.computeTrainingResult("🏆 ENTRAÎNEMENT TERMINÉ !");
+      this.stopTrainingChallenge();
+      this.onTrainingSfx?.("finish");
+      this.onTrainingComplete?.(finalState);
+    } else {
+      this.emitTrainingState();
+    }
+  }
+
   public update(
     dt: number,
     time: number,
@@ -1188,54 +1507,92 @@ export class CampusWorld {
     this.heroLight.intensity = 2.5;
 
     this.cameraYaw -= input.camTurn * dt * 2.2;
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
+    if (this.attackAnimTimer > 0) {
+      this.attackAnimTimer = Math.max(0, this.attackAnimTimer - dt);
+    }
 
+    // Smooth console-style acceleration & braking (ZERO jerky stop-start!)
     const mag = Math.hypot(input.moveX, input.moveZ);
-    let speed = 0;
-    if (mag > 0.05) {
+    let desiredVx = 0;
+    let desiredVz = 0;
+
+    if (this.dashTimer > 0) {
+      desiredVx = this.dashDirX * 18.5;
+      desiredVz = this.dashDirZ * 18.5;
+    } else if (mag > 0.05) {
       const nx = input.moveX / Math.max(1, mag);
       const nz = input.moveZ / Math.max(1, mag);
-      const maxSpeed = input.sprint ? 11.4 : 7.0;
-      speed = maxSpeed * Math.min(1, mag);
-
+      const maxSpeed = input.sprint || this.trainingActive ? 11.2 : 6.8;
+      const targetSpd = maxSpeed * Math.min(1, mag);
       const sin = Math.sin(this.cameraYaw);
       const cos = Math.cos(this.cameraYaw);
-      const wx = nx * cos + nz * sin;
-      const wz = -nx * sin + nz * cos;
+      desiredVx = (nx * cos + nz * sin) * targetSpd;
+      desiredVz = (-nx * sin + nz * cos) * targetSpd;
+    }
 
-      const nextX = this.playerPos.x + wx * speed * dt;
-      const nextZ = this.playerPos.z + wz * speed * dt;
+    const accel = this.dashTimer > 0 ? 28 : mag > 0.05 ? 11 : 13;
+    const blend = Math.min(1, dt * accel);
+    this.velX += (desiredVx - this.velX) * blend;
+    this.velZ += (desiredVz - this.velZ) * blend;
 
-      const bound = this.zoneBounds[this.currentZone];
-      const inside =
-        this.currentZone === "school"
-          ? Math.abs(nextX) < bound && Math.abs(nextZ) < 9.6
-          : Math.hypot(nextX, nextZ) < bound;
-
-      if (inside) {
-        let blocked = false;
+    const currentSpeed = Math.hypot(this.velX, this.velZ);
+    if (currentSpeed > 0.05) {
+      const tryMove = (tx: number, tz: number) => {
+        const bound = this.zoneBounds[this.currentZone];
+        const inside =
+          this.currentZone === "school"
+            ? Math.abs(tx) < bound && Math.abs(tz) < 9.6
+            : Math.hypot(tx, tz) < bound;
+        if (!inside) return false;
         for (const p of this.zoneObstacles[this.currentZone]) {
-          if (Math.hypot(nextX - p.x, nextZ - p.z) < p.r) {
-            blocked = true;
-            break;
-          }
+          if (Math.hypot(tx - p.x, tz - p.z) < p.r) return false;
         }
-        if (!blocked) {
-          this.playerPos.x = nextX;
-          this.playerPos.z = nextZ;
-        }
+        return true;
+      };
+
+      const nextX = this.playerPos.x + this.velX * dt;
+      const nextZ = this.playerPos.z + this.velZ * dt;
+      if (tryMove(nextX, nextZ)) {
+        this.playerPos.x = nextX;
+        this.playerPos.z = nextZ;
+      } else if (tryMove(nextX, this.playerPos.z)) {
+        // Smooth wall sliding instead of getting stuck!
+        this.playerPos.x = nextX;
+      } else if (tryMove(this.playerPos.x, nextZ)) {
+        this.playerPos.z = nextZ;
       }
 
-      const targetYaw = Math.atan2(wx, wz);
+      const targetYaw = Math.atan2(this.velX, this.velZ);
       let diff = targetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.playerYaw += diff * Math.min(1, dt * 11);
+      this.playerYaw += diff * Math.min(1, dt * 13);
     }
 
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
-    this.player.updateAnim(dt, time, speed);
+    const attackPhase =
+      this.attackAnimTimer > 0 ? 1 - this.attackAnimTimer / 0.32 : 0;
+    this.player.updateAnim(
+      dt,
+      time,
+      currentSpeed,
+      attackPhase,
+      false,
+      this.dashTimer > 0,
+      this.comboStep,
+    );
     this.heroLight.position.set(this.playerPos.x, 2.2, this.playerPos.z);
+
+    // Subtle dynamic FOV boost when sprinting/dashing (feels super fast & smooth!)
+    const targetFov =
+      this.dashTimer > 0 ? 60 : currentSpeed > 8.5 ? 56 : 52;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
+      camera.updateProjectionMatrix();
+    }
 
     const camDist = this.currentZone === "plaza" ? 7.4 : 5.6;
     const desiredCamPos = new THREE.Vector3(
@@ -1250,8 +1607,17 @@ export class CampusWorld {
       desiredCamPos.z = Math.max(-9.4, Math.min(9.8, desiredCamPos.z));
       desiredCamPos.y = Math.min(7.5, desiredCamPos.y);
     }
-    camera.position.lerp(desiredCamPos, Math.min(1, dt * 8));
-    camera.lookAt(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
+    camera.position.lerp(desiredCamPos, Math.min(1, dt * 9));
+    this.camLookSmooth.lerp(
+      new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.45, this.playerPos.z),
+      Math.min(1, dt * 11),
+    );
+    camera.lookAt(this.camLookSmooth);
+
+    if (this.trainingActive) {
+      this.updateTraining(dt, time);
+      return null;
+    }
 
     let closest: ZoneInteractable | null = null;
     let bestDist = Infinity;
