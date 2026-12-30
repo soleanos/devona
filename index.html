@@ -108,8 +108,15 @@
       <!-- Right-side Mobile Action & Fast Map -->
       <div class="campus-quick-bar">
         <button
+          id="btn-touch-jump"
+          class="touch-jump-btn touch-only"
+          type="button"
+        >
+          ⬆️ SAUTER
+        </button>
+        <button
           id="btn-touch-dash"
-          class="touch-dash-btn"
+          class="touch-dash-btn touch-only"
           type="button"
         >
           💨 DASH
@@ -126,12 +133,52 @@
         </button>
       </div>
 
+      <!-- Desktop PC Controls Hint (replaces virtual joystick on PC!) -->
+      <div class="pc-controls-hint">
+        <span><b>ZQSD / Flèches</b> Bouger</span>
+        <span><b>ESPACE</b> Sauter</span>
+        <span><b>SHIFT</b> Dash</span>
+        <span><b>CLIC / J</b> Frapper</span>
+        <span><b>E</b> Interagir</span>
+      </div>
+
+      <!-- 3D Plaza Training Drill Picker Modal -->
+      <div id="training-picker" class="hidden">
+        <div class="map-card training-picker-card">
+          <div class="map-header">
+            <div>
+              <div class="result-kicker">CRISTAL D'ENTRAÎNEMENT 3D</div>
+              <h2>CHOISIS TON EXERCICE</h2>
+            </div>
+            <button id="btn-tr-picker-close" class="pill-btn" type="button">✕</button>
+          </div>
+          <div class="drill-grid">
+            <button class="drill-opt" data-drill="crystals" type="button">
+              <span class="drill-tag cyan">VITESSE &amp; SAUT</span>
+              <strong>⚡ COURSE AUX CRISTAUX</strong>
+              <small>Brise les cristaux cyan (+1), or (+2) et saute pour attraper les cristaux verts aériens (+3) tout en sautant par-dessus les ondes rouges !</small>
+            </button>
+            <button class="drill-opt" data-drill="waves" type="button">
+              <span class="drill-tag crimson">RÉFLEXES PURS</span>
+              <strong>🦘 SURVIE ONDES &amp; MÉTÉORES</strong>
+              <small>Enchaîne les sauts (ESPACE) au-dessus des simples et doubles ondes laser tout en fuyant les zones météores rouges !</small>
+            </button>
+            <button class="drill-opt" data-drill="dummy" type="button">
+              <span class="drill-tag gold">COMBO TECHNIQUE</span>
+              <strong>🎯 DÉFI MANNEQUIN 3D</strong>
+              <small>Le Mannequin change d'aura : Cyan = Frappe au sol · Or = Saute + Frappe en l'air · Magenta = Dash à travers !</small>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- 3D Plaza Training Challenge Live HUD -->
       <div id="training-hud" class="hidden">
+        <div class="tr-mode-badge" id="tr-mode-badge">⚡ COURSE AUX CRISTAUX</div>
         <div class="training-bar">
           <div class="tr-stat">
             <small>CHRONO</small>
-            <strong id="tr-timer">20.0s</strong>
+            <strong id="tr-timer">24.0s</strong>
           </div>
           <div class="tr-stat">
             <small>SCORE</small>
@@ -147,7 +194,7 @@
           </div>
         </div>
         <div class="training-event" id="tr-event">
-          ⚡ Détruis les cristaux · Esquive les ondes rouges (ESPACE / 💨) !
+          ⚡ Saute (ESPACE) par-dessus les ondes rouges !
         </div>
       </div>
 
@@ -162,7 +209,7 @@
               VALIDER LES BONUS →
             </button>
             <button id="btn-tr-retry" class="cta-secondary" type="button">
-              REJOUER LE DÉFI 🔁
+              CHANGER / REJOUER 🔁
             </button>
           </div>
         </div>
@@ -295,8 +342,8 @@
       </div>
     </section>
 
-    <!-- SHARED VIRTUAL JOYSTICK (Works in Campus, Training AND Action Combat!) -->
-    <div id="touch-joystick-zone" class="hidden" aria-label="Joystick virtuel">
+    <!-- SHARED VIRTUAL JOYSTICK (Touch devices ONLY — hidden on PC!) -->
+    <div id="touch-joystick-zone" class="hidden touch-only" aria-label="Joystick virtuel">
       <div id="joystick-base">
         <div id="joystick-knob"></div>
       </div>
@@ -327,7 +374,17 @@
       </div>
 
       <div class="combat-ticker" id="combat-status-text">
-        ⚔️ FRAPPE (Clic/J) pour charger l'ATB · 💨 ESQUIVE (Espace) les zones rouges !
+        ⚔️ FRAPPE (Clic/J) pour charger l'ATB · ⬆️ SAUTE (Espace) ou 💨 ESQUIVE (Shift) les ondes rouges !
+      </div>
+
+      <div class="pc-controls-hint">
+        <span><b>ZQSD / Flèches</b> Bouger</span>
+        <span><b>ESPACE</b> Sauter</span>
+        <span><b>SHIFT</b> Esquive</span>
+        <span><b>CLIC / J</b> Frapper</span>
+        <span><b>1·2·3</b> ATB</span>
+        <span><b>G</b> Parer</span>
+        <span><b>R</b> Ultime</span>
       </div>
 
       <!-- Real-Time Action Buttons + ATB Skills Deck (Bottom Right for Right Thumb!) -->
@@ -337,9 +394,13 @@
             ⚔️ FRAPPER
             <small>Combo · +ATB</small>
           </button>
+          <button class="act-jump-btn" id="cmd-jump" type="button">
+            ⬆️ SAUT
+            <small>Espace · Onde</small>
+          </button>
           <button class="act-dodge-btn" id="cmd-dodge" type="button">
             💨 ESQUIVE
-            <small>Espace · Contre</small>
+            <small>Shift · Contre</small>
           </button>
         </div>
         <div class="atb-skill-row">

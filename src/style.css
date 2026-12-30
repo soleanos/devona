@@ -1689,17 +1689,171 @@ body {
   }
 }
 
-/* 3D PLAZA TRAINING CHALLENGE HUD & DASH BUTTON */
+/* HIDE VIRTUAL JOYSTICK & TOUCH-ONLY BUTTONS ON PC DESKTOP! */
+.touch-only {
+  display: none !important;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .touch-only:not(.hidden) {
+    display: flex !important;
+  }
+  button.touch-only:not(.hidden) {
+    display: inline-block !important;
+  }
+  .pc-controls-hint {
+    display: none !important;
+  }
+}
+
+body.touch-device .touch-only:not(.hidden) {
+  display: flex !important;
+}
+body.touch-device button.touch-only:not(.hidden) {
+  display: inline-block !important;
+}
+body.touch-device .pc-controls-hint {
+  display: none !important;
+}
+
+/* SUBTLE PC KEYBOARD LEGEND BAR (Bottom-Left on Desktop) */
+.pc-controls-hint {
+  position: fixed;
+  bottom: 18px;
+  left: 16px;
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  background: rgba(8, 12, 24, 0.78);
+  border-left: 4px solid var(--cyan);
+  padding: 8px 14px;
+  font-size: 12px;
+  color: #cbd5e1;
+  transform: skewX(-8deg);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.pc-controls-hint b {
+  color: var(--cyan);
+  font-family: var(--display);
+  letter-spacing: 0.06em;
+  margin-right: 3px;
+}
+
+/* 3D PLAZA TRAINING CHALLENGE HUD, DRILL PICKER & JUMP/DASH BUTTONS */
+.touch-jump-btn,
 .touch-dash-btn {
   font-family: var(--display);
   font-size: 16px;
   letter-spacing: 0.08em;
   padding: 10px 16px;
+  transform: skewX(-10deg);
+  cursor: pointer;
+}
+
+.touch-jump-btn {
+  background: rgba(56, 189, 248, 0.25);
+  color: #7dd3fc;
+  border: 2px solid #38bdf8;
+}
+
+.touch-dash-btn {
   background: rgba(0, 245, 212, 0.2);
   color: var(--cyan);
   border: 2px solid var(--cyan);
-  transform: skewX(-10deg);
+}
+
+#training-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  background: rgba(5, 8, 18, 0.84);
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(8px);
+  padding: 16px;
+}
+
+.training-picker-card {
+  width: min(680px, 95vw);
+  border-left-color: var(--cyan);
+}
+
+.drill-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.drill-opt {
+  background: rgba(15, 23, 42, 0.88);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  padding: 14px 12px;
+  text-align: left;
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.drill-opt:hover {
+  border-color: var(--cyan);
+  background: rgba(15, 32, 58, 0.96);
+  transform: translateY(-3px);
+}
+
+.drill-tag {
+  align-self: flex-start;
+  font-family: var(--display);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  padding: 2px 7px;
+  color: #070a14;
+}
+
+.drill-tag.cyan {
+  background: var(--cyan);
+}
+
+.drill-tag.crimson {
+  background: var(--crimson);
+  color: #fff;
+}
+
+.drill-tag.gold {
+  background: var(--gold);
+}
+
+.drill-opt strong {
+  font-family: var(--display);
+  font-size: 18px;
+  letter-spacing: 0.05em;
+}
+
+.drill-opt small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+@media (max-width: 680px) {
+  .drill-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tr-mode-badge {
+  font-family: var(--display);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  background: var(--crimson);
+  color: #fff;
+  padding: 3px 14px;
+  transform: skewX(-10deg);
 }
 
 #training-hud {
@@ -1711,7 +1865,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: min(560px, 94vw);
   pointer-events: none;
 }
@@ -1752,7 +1906,7 @@ body {
 }
 
 .training-event {
-  background: rgba(7, 10, 20, 0.84);
+  background: rgba(7, 10, 20, 0.86);
   border: 1px solid rgba(0, 245, 212, 0.45);
   padding: 5px 14px;
   font-size: 13px;
@@ -1810,7 +1964,7 @@ body {
   bottom: max(18px, env(safe-area-inset-bottom));
   right: 18px;
   z-index: 30;
-  width: min(350px, 56vw);
+  width: min(390px, 60vw);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1818,16 +1972,17 @@ body {
 
 .action-main-row {
   display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 8px;
+  grid-template-columns: 1.2fr 0.95fr 1fr;
+  gap: 7px;
 }
 
 .act-strike-btn,
+.act-jump-btn,
 .act-dodge-btn {
   font-family: var(--display);
-  font-size: 20px;
-  letter-spacing: 0.08em;
-  padding: 12px 12px;
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  padding: 11px 8px;
   border: 2px solid #fff;
   color: #fff;
   transform: skewX(-10deg);
@@ -1841,21 +1996,28 @@ body {
   box-shadow: 0 6px 24px rgba(0, 245, 212, 0.45);
 }
 
+.act-jump-btn {
+  background: linear-gradient(120deg, #0284c7, #6366f1);
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.45);
+}
+
 .act-dodge-btn {
   background: linear-gradient(120deg, #f59e0b, #ff2a6d);
   box-shadow: 0 6px 22px rgba(255, 42, 109, 0.45);
 }
 
 .act-strike-btn small,
+.act-jump-btn small,
 .act-dodge-btn small {
   display: block;
   font-family: var(--body);
-  font-size: 10.5px;
+  font-size: 10px;
   opacity: 0.9;
   letter-spacing: 0;
 }
 
 .act-strike-btn:active,
+.act-jump-btn:active,
 .act-dodge-btn:active {
   transform: skewX(-10deg) scale(0.95);
 }
@@ -1889,13 +2051,14 @@ body {
     display: none;
   }
   .action-combat-pad {
-    width: 60vw;
+    width: 62vw;
     right: 10px;
     bottom: max(14px, env(safe-area-inset-bottom));
   }
   .act-strike-btn,
+  .act-jump-btn,
   .act-dodge-btn {
-    font-size: 16px;
-    padding: 10px 6px;
+    font-size: 14px;
+    padding: 9px 4px;
   }
 }

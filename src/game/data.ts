@@ -3,9 +3,9 @@ export type ZoneId = "plaza" | "school" | "hideout";
 export type TimeSlot = 0 | 1 | 2; // 0 = MATIN, 1 = APRÈS-MIDI, 2 = SOIR
 
 export const TIME_SLOTS = [
-  { label: "MATIN", icon: "☀️", skyTint: 0x38bdf8, lightIntensity: 2.0 },
-  { label: "APRÈS-MIDI", icon: "🌤️", skyTint: 0xfb923c, lightIntensity: 1.75 },
-  { label: "SOIR", icon: "🌆", skyTint: 0x4c1d95, lightIntensity: 1.15 },
+  { label: "MATIN", icon: "☀️", skyTint: 0x38bdf8, lightIntensity: 1.15 },
+  { label: "APRÈS-MIDI", icon: "🌤️", skyTint: 0xfb923c, lightIntensity: 1.05 },
+  { label: "SOIR", icon: "🌆", skyTint: 0x4c1d95, lightIntensity: 0.78 },
 ] as const;
 
 export const WEEKDAYS = [

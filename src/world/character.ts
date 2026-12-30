@@ -23,6 +23,7 @@ export interface CharacterRig {
     guarding?: boolean,
     dashing?: boolean,
     comboStep?: number,
+    airborne?: boolean,
   ) => void;
 }
 
@@ -288,6 +289,7 @@ export function createCharacterRig(
     guarding = false,
     dashing = false,
     comboStep = 0,
+    airborne = false,
   ) => {
     auraRing.rotation.z = time * 0.65;
     if (loadingBeacon.visible) {
@@ -295,7 +297,6 @@ export function createCharacterRig(
       loadingBeacon.rotation.x = time * 1.3;
     }
 
-    // Smooth speed blending so walk <-> sprint <-> idle NEVER snaps!
     smoothSpeed += (speed - smoothSpeed) * Math.min(1, dt * 11);
 
     if (activeMixer) {
@@ -334,142 +335,155 @@ export function createCharacterRig(
     const rLowerLeg = bone(VRMHumanBoneName.RightLowerLeg);
     const rFoot = bone(VRMHumanBoneName.RightFoot);
 
-    // Continuous gait phase integration (NEVER time * freq!)
-    const moveBlend = Math.min(1, smoothSpeed / 3.2);
+    // Continuous gait phase integration (zero snapping!)
+    const moveBlend = airborne ? 0 : Math.min(1, smoothSpeed / 3.0);
     const sprintBlend = Math.max(0, Math.min(1, (smoothSpeed - 5.5) / 5.5));
-    const phaseRate = 5.2 + smoothSpeed * 0.68;
+    const phaseRate = 4.8 + smoothSpeed * 0.62;
     animPhase += dt * phaseRate * moveBlend;
 
     const s = Math.sin(animPhase);
     const c = Math.cos(animPhase);
-    const strideAmp = (0.42 + sprintBlend * 0.36) * moveBlend;
-    const boneAlpha = Math.min(1, dt * (attackPhase > 0 || dashing ? 18 : 12));
+    // Natural, grounded anime stride amplitude (never kicking high!)
+    const strideAmp = (0.34 + sprintBlend * 0.28) * moveBlend;
+    const boneAlpha = Math.min(1, dt * (attackPhase > 0 || dashing || airborne ? 16 : 12));
 
-    // Smooth vertical bounce & forward lean
-    const targetBob = dashing
-      ? 0.08
-      : Math.abs(c) * (0.032 + sprintBlend * 0.032) * moveBlend;
+    const targetBob =
+      airborne || dashing
+        ? 0
+        : Math.abs(c) * (0.025 + sprintBlend * 0.025) * moveBlend;
     modelHolder.position.y +=
       (targetBob - modelHolder.position.y) * Math.min(1, dt * 14);
 
-    // Subtle hip twist counter-rotating against upper chest during stride
+    // Subtle hip counter-twist
     lerpBoneRot(
       hips,
-      dashing ? 0.32 : 0,
-      s * 0.14 * moveBlend,
-      -c * 0.035 * moveBlend,
+      dashing ? -0.18 : 0,
+      s * 0.1 * moveBlend,
+      -c * 0.025 * moveBlend,
       boneAlpha,
     );
 
-    // Legs, Knees & Ankles
-    if (dashing) {
-      lerpBoneRot(lUpperLeg, -0.55, 0, -0.05, boneAlpha);
-      lerpBoneRot(lLowerLeg, 0.85, 0, 0, boneAlpha);
-      lerpBoneRot(rUpperLeg, 0.62, 0, 0.05, boneAlpha);
-      lerpBoneRot(rLowerLeg, 0.45, 0, 0, boneAlpha);
+    // LEGS & KNEES:
+    // On @pixiv/three-vrm normalized bones (facing -Z before rotateVRM0):
+    // Thigh FORWARD = +X, Thigh BACKWARD = -X, Knee BEND BACKWARD = -X!
+    if (airborne) {
+      // Dynamic anime mid-air jump tuck pose!
+      lerpBoneRot(lUpperLeg, 0.58, 0, 0.04, boneAlpha);
+      lerpBoneRot(lLowerLeg, -0.95, 0, 0, boneAlpha);
+      lerpBoneRot(lFoot, -0.25, 0, 0, boneAlpha);
+      lerpBoneRot(rUpperLeg, 0.18, 0, -0.04, boneAlpha);
+      lerpBoneRot(rLowerLeg, -0.45, 0, 0, boneAlpha);
+      lerpBoneRot(rFoot, -0.2, 0, 0, boneAlpha);
+    } else if (dashing) {
+      lerpBoneRot(lUpperLeg, 0.45, 0, 0.04, boneAlpha);
+      lerpBoneRot(lLowerLeg, -0.65, 0, 0, boneAlpha);
+      lerpBoneRot(rUpperLeg, -0.48, 0, -0.04, boneAlpha);
+      lerpBoneRot(rLowerLeg, -0.35, 0, 0, boneAlpha);
     } else {
-      const lLegX = THREE.MathUtils.lerp(-0.04, -s * strideAmp, moveBlend);
-      const rLegX = THREE.MathUtils.lerp(0.04, s * strideAmp, moveBlend);
-      const lKneeX = THREE.MathUtils.lerp(
-        0.05,
-        Math.max(0.04, (c * 0.5 + 0.5) * strideAmp * 1.45),
-        moveBlend,
-      );
-      const rKneeX = THREE.MathUtils.lerp(
-        0.04,
-        Math.max(0.04, (-c * 0.5 + 0.5) * strideAmp * 1.45),
-        moveBlend,
-      );
+      const lLegX = THREE.MathUtils.lerp(0.03, s * strideAmp, moveBlend);
+      const rLegX = THREE.MathUtils.lerp(-0.03, -s * strideAmp, moveBlend);
+      // Knees strictly bend BACKWARD (-X <= 0), peaking during leg recovery!
+      const lKneeFlex = Math.max(0.03, (-c * 0.5 + 0.5) * (0.42 + sprintBlend * 0.48));
+      const rKneeFlex = Math.max(0.03, (c * 0.5 + 0.5) * (0.42 + sprintBlend * 0.48));
+      const lKneeX = THREE.MathUtils.lerp(-0.04, -lKneeFlex, moveBlend);
+      const rKneeX = THREE.MathUtils.lerp(-0.03, -rKneeFlex, moveBlend);
 
       lerpBoneRot(
         lUpperLeg,
         lLegX,
-        THREE.MathUtils.lerp(0.07, 0, moveBlend),
-        THREE.MathUtils.lerp(-0.04, 0, moveBlend),
+        THREE.MathUtils.lerp(0.05, 0, moveBlend),
+        THREE.MathUtils.lerp(0.03, 0, moveBlend),
         boneAlpha,
       );
       lerpBoneRot(
         rUpperLeg,
         rLegX,
-        THREE.MathUtils.lerp(-0.07, 0, moveBlend),
-        THREE.MathUtils.lerp(0.04, 0, moveBlend),
+        THREE.MathUtils.lerp(-0.05, 0, moveBlend),
+        THREE.MathUtils.lerp(-0.03, 0, moveBlend),
         boneAlpha,
       );
       lerpBoneRot(lLowerLeg, lKneeX, 0, 0, boneAlpha);
       lerpBoneRot(rLowerLeg, rKneeX, 0, 0, boneAlpha);
-      lerpBoneRot(lFoot, -lKneeX * 0.35, 0, 0, boneAlpha);
-      lerpBoneRot(rFoot, -rKneeX * 0.35, 0, 0, boneAlpha);
+      lerpBoneRot(lFoot, -lKneeX * 0.25, 0, 0, boneAlpha);
+      lerpBoneRot(rFoot, -rKneeX * 0.25, 0, 0, boneAlpha);
     }
 
-    // Spine, Chest & Head
-    const breath = Math.sin(time * 2.1) * 0.02;
+    // Spine, Chest & Head (forward lean is -X in VRM normalized space!)
+    const breath = Math.sin(time * 2.1) * 0.018;
     const targetSpineX = dashing
-      ? 0.35
-      : THREE.MathUtils.lerp(breath, 0.08 + sprintBlend * 0.16, moveBlend);
+      ? -0.26
+      : airborne
+        ? -0.14
+        : THREE.MathUtils.lerp(breath, -(0.06 + sprintBlend * 0.12), moveBlend);
     const targetSpineY =
       attackPhase > 0
-        ? (comboStep % 2 === 0 ? -0.55 : 0.55) * Math.sin(attackPhase * Math.PI)
-        : -s * 0.16 * moveBlend;
+        ? (comboStep % 2 === 0 ? -0.5 : 0.5) * Math.sin(attackPhase * Math.PI)
+        : -s * 0.12 * moveBlend;
     lerpBoneRot(spine, targetSpineX, targetSpineY, 0, boneAlpha);
-    lerpBoneRot(chest, breath * 0.8, -s * 0.1 * moveBlend, 0, boneAlpha);
+    lerpBoneRot(chest, breath * 0.7, -s * 0.08 * moveBlend, 0, boneAlpha);
     lerpBoneRot(
       head,
-      THREE.MathUtils.lerp(Math.sin(time * 1.4) * 0.025, -0.06, moveBlend),
-      THREE.MathUtils.lerp(Math.sin(time * 0.85) * 0.1, 0, moveBlend),
+      THREE.MathUtils.lerp(Math.sin(time * 1.4) * 0.02, 0.05, moveBlend),
+      THREE.MathUtils.lerp(Math.sin(time * 0.85) * 0.09, 0, moveBlend),
       0,
       boneAlpha,
     );
 
-    // Arms (smoothly blended between idle, walk/sprint swing, dash, guard & 3-hit combo!)
+    // Arms: Left down = +Z, Right down = -Z, swing forward = +X, backward = -X!
     if (attackPhase > 0) {
       const swing = Math.sin(attackPhase * Math.PI);
       const dir = comboStep % 2 === 0 ? 1 : -1;
       lerpBoneRot(
         rUpperArm,
-        -1.55 * swing,
-        -0.45 * dir * swing,
+        1.4 * swing,
+        -0.4 * dir * swing,
         -0.65,
         boneAlpha,
       );
       lerpBoneRot(rLowerArm, 0, 0.45, 0, boneAlpha);
-      lerpBoneRot(lUpperArm, 0.45 * swing, 0, 1.15, boneAlpha);
-      lerpBoneRot(lLowerArm, 0, -0.45, 0, boneAlpha);
+      lerpBoneRot(lUpperArm, -0.4 * swing, 0, 1.15, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -0.4, 0, boneAlpha);
     } else if (guarding) {
-      lerpBoneRot(rUpperArm, -1.05, 0.45, -0.65, boneAlpha);
-      lerpBoneRot(rLowerArm, 0, 1.25, 0, boneAlpha);
-      lerpBoneRot(lUpperArm, -1.0, -0.45, 0.65, boneAlpha);
-      lerpBoneRot(lLowerArm, 0, -1.25, 0, boneAlpha);
+      lerpBoneRot(rUpperArm, 1.0, 0.45, -0.65, boneAlpha);
+      lerpBoneRot(rLowerArm, 0, 1.2, 0, boneAlpha);
+      lerpBoneRot(lUpperArm, 0.95, -0.45, 0.65, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -1.2, 0, boneAlpha);
+    } else if (airborne) {
+      lerpBoneRot(lUpperArm, -0.35, 0, 0.88, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -0.48, 0, boneAlpha);
+      lerpBoneRot(rUpperArm, -0.35, 0, -0.88, boneAlpha);
+      lerpBoneRot(rLowerArm, 0, 0.48, 0, boneAlpha);
     } else if (dashing) {
-      lerpBoneRot(lUpperArm, 0.72, 0, 1.18, boneAlpha);
-      lerpBoneRot(lLowerArm, 0, -0.55, 0, boneAlpha);
-      lerpBoneRot(rUpperArm, 0.72, 0, -1.18, boneAlpha);
-      lerpBoneRot(rLowerArm, 0, 0.55, 0, boneAlpha);
+      lerpBoneRot(lUpperArm, -0.65, 0, 1.18, boneAlpha);
+      lerpBoneRot(lLowerArm, 0, -0.45, 0, boneAlpha);
+      lerpBoneRot(rUpperArm, -0.65, 0, -1.18, boneAlpha);
+      lerpBoneRot(rLowerArm, 0, 0.45, 0, boneAlpha);
     } else {
-      const armAmp = (0.48 + sprintBlend * 0.42) * moveBlend;
+      const armAmp = (0.36 + sprintBlend * 0.32) * moveBlend;
       const elbowBend = THREE.MathUtils.lerp(
-        0.22,
-        0.55 + sprintBlend * 0.45,
+        0.18,
+        0.48 + sprintBlend * 0.42,
         moveBlend,
       );
       lerpBoneRot(
         lUpperArm,
-        THREE.MathUtils.lerp(0.05, s * armAmp, moveBlend),
+        THREE.MathUtils.lerp(-0.04, -s * armAmp, moveBlend),
         0,
-        1.26 - breath,
+        1.28 - breath,
         boneAlpha,
       );
       lerpBoneRot(lLowerArm, 0, -elbowBend, 0, boneAlpha);
       lerpBoneRot(
         rUpperArm,
-        THREE.MathUtils.lerp(isNpc ? 0.05 : -0.14, -s * armAmp, moveBlend),
+        THREE.MathUtils.lerp(isNpc ? -0.04 : 0.12, s * armAmp, moveBlend),
         0,
-        -1.24 + breath,
+        -1.26 + breath,
         boneAlpha,
       );
       lerpBoneRot(
         rLowerArm,
         0,
-        isNpc ? elbowBend : Math.max(0.36, elbowBend),
+        isNpc ? elbowBend : Math.max(0.32, elbowBend),
         0,
         boneAlpha,
       );

@@ -91,10 +91,11 @@ export class CombatArena {
   private outcome: "fighting" | "victory" | "defeat" = "fighting";
   private statusText = "";
 
-  // Real-Time Action Movement, Dash & Melee Combo state
+  // Real-Time Action Movement, 3D Jump, Dash & Melee Combo state
   private heroPos = new THREE.Vector3(0, 0, 7.2);
   private heroYaw = Math.PI;
   private velX = 0;
+  private velY = 0;
   private velZ = 0;
   private dashTimer = 0;
   private dashCooldown = 0;
@@ -438,6 +439,16 @@ export class CombatArena {
   }
 
   /**
+   * Real-Time 3D Jump to leap cleanly over expanding red shockwave rings!
+   */
+  public triggerJump() {
+    if (this.outcome !== "fighting" || this.heroPos.y > 0.06) return;
+    this.velY = 10.8;
+    this.sound.uiClick();
+    this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0x38bdf8);
+  }
+
+  /**
    * Real-Time Action Dodge / Dash (with Perfect Dodge slow-mo counter!)
    */
   public triggerDash() {
@@ -727,7 +738,7 @@ export class CombatArena {
         duration: 2.2,
         resolved: false,
       });
-      this.statusText = "⚠️ ONDE DE CHOC ! Esquive (ESPACE / 💨) au travers !";
+      this.statusText = "⚠️ ONDE DE CHOC ! Saute par-dessus (ESPACE / ⬆️) ou Esquive (SHIFT / 💨) !";
     } else {
       // 2 Telegraphed Crimson Meteor Circles (one under hero, one flanking)
       const spots: [number, number][] = [
@@ -1037,6 +1048,16 @@ export class CombatArena {
       }
     }
 
+    // Real 3D Jump & Gravity Physics
+    if (this.heroPos.y > 0 || this.velY > 0) {
+      this.velY -= 26.5 * dt;
+      this.heroPos.y += this.velY * dt;
+      if (this.heroPos.y <= 0) {
+        this.heroPos.y = 0;
+        this.velY = 0;
+      }
+    }
+
     const spd = Math.hypot(this.velX, this.velZ);
     if (spd > 0.3 && this.attackAnimTimer <= 0) {
       const targetYaw = Math.atan2(this.velX, this.velZ);
@@ -1052,8 +1073,10 @@ export class CombatArena {
       attackPhase = 1 - this.attackAnimTimer / this.attackAnimDur;
     }
 
+    const airborne = this.heroPos.y > 0.08;
     this.hero.root.position.copy(this.heroPos);
     this.hero.root.rotation.y = this.heroYaw;
+    this.hero.auraRing.position.y = 0.03 - this.heroPos.y;
     this.hero.updateAnim(
       dt,
       time,
@@ -1062,6 +1085,7 @@ export class CombatArena {
       this.guarding,
       this.dashTimer > 0,
       this.comboStep,
+      airborne,
     );
 
     // Update Telegraphed 3D Ground Hazards
@@ -1083,17 +1107,32 @@ export class CombatArena {
           this.hazards.splice(i, 1);
         }
       } else {
-        // Expanding shockwave ring
+        // Expanding shockwave ring — can JUMP cleanly over it!
         h.radius += dt * 7.6;
         h.fillMesh.scale.set(h.radius, h.radius, 1);
         const d = Math.hypot(this.heroPos.x - h.x, this.heroPos.z - h.z);
         if (!h.resolved && Math.abs(d - h.radius) < 0.72) {
           h.resolved = true;
-          this.applyBossHitToPlayer(
-            18 + this.chapter.id * 5,
-            this.heroPos.x,
-            this.heroPos.z,
-          );
+          if (this.heroPos.y > 0.62) {
+            this.atb = Math.min(100, this.atb + 28);
+            this.rupture = Math.min(100, this.rupture + 18);
+            this.sound.weakChime();
+            this.onFloatingPop?.({
+              text: "SAUT !",
+              subtext: "ONDE ÉVITÉE +28 ATB",
+              color: "#38bdf8",
+              big: true,
+              x: 0.34,
+              y: 0.42,
+            });
+            this.statusText = "🦘 SAUT PARFAIT PAR-DESSUS L'ONDE ! +28 ATB !";
+          } else {
+            this.applyBossHitToPlayer(
+              18 + this.chapter.id * 5,
+              this.heroPos.x,
+              this.heroPos.z,
+            );
+          }
         }
         if (h.radius > 14.5) {
           this.group.remove(h.mesh);

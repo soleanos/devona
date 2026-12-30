@@ -23,8 +23,18 @@ export interface ZoneInteractable {
   activityId?: "train" | "class" | "hangout";
 }
 
+export type TrainingMode = "crystals" | "waves" | "dummy";
+
+export const TRAINING_MODE_LABELS: Record<TrainingMode, string> = {
+  crystals: "⚡ COURSE AUX CRISTAUX",
+  waves: "🦘 SURVIE ONDES & MÉTÉORES",
+  dummy: "🎯 DÉFI COMBO MANNEQUIN 3D",
+};
+
 export interface TrainingState {
   active: boolean;
+  mode: TrainingMode;
+  modeLabel: string;
   timeLeft: number;
   score: number;
   combo: number;
@@ -37,9 +47,30 @@ export interface TrainingState {
 interface TrainingTarget {
   mesh: THREE.Group;
   x: number;
+  y: number;
   z: number;
   points: number;
   color: number;
+  aerial: boolean;
+}
+
+interface TrainingShockwave {
+  mesh: THREE.Mesh;
+  originX: number;
+  originZ: number;
+  radius: number;
+  speed: number;
+  resolved: boolean;
+}
+
+interface TrainingMeteor {
+  group: THREE.Group;
+  fill: THREE.Mesh;
+  x: number;
+  z: number;
+  radius: number;
+  age: number;
+  duration: number;
 }
 
 interface Obstacle {
@@ -57,8 +88,9 @@ export class CampusWorld {
   public cameraPitch = 0.34;
   public currentZone: ZoneId = "plaza";
 
-  // Smooth console-style movement inertia, dash & damped camera look target
+  // Smooth console-style movement inertia, 3D Jump, Dash & damped camera look target
   private velX = 0;
+  private velY = 0;
   private velZ = 0;
   private dashTimer = 0;
   private dashCooldown = 0;
@@ -68,21 +100,33 @@ export class CampusWorld {
   private comboStep = 0;
   private camLookSmooth = new THREE.Vector3(0, 1.5, 8.5);
 
-  // Real-time 3D Plaza Training Minigame
+  // Real-time 3D Plaza Training Minigame (3 Varied Drills!)
   public trainingActive = false;
+  public trainingMode: TrainingMode = "crystals";
   private trainingGroup = new THREE.Group();
   private trainingTime = 0;
   private trainingScore = 0;
   private trainingCombo = 0;
   private trainingTargets: TrainingTarget[] = [];
-  private shockwaveRing: THREE.Mesh | null = null;
-  private shockwaveRadius = 0;
-  private shockwaveTimer = 3.2;
-  private shockwaveHitThisPulse = false;
+  private shockwaves: TrainingShockwave[] = [];
+  private meteors: TrainingMeteor[] = [];
+  private shockwaveTimer = 2.6;
+  private meteorTimer = 1.8;
+  private survivalTick = 0;
+
+  // Holo-Dummy Drill state
+  private dummyGroup: THREE.Group | null = null;
+  private dummyCoreMat: THREE.MeshStandardMaterial | null = null;
+  private dummyRingMat: THREE.MeshBasicMaterial | null = null;
+  private dummyPos = new THREE.Vector3(0, 0, 8.5);
+  private dummyReq: "ground" | "jump" | "dash" = "ground";
+  private dummyReqTimer = 0;
+  private dummyHitCd = 0;
+
   private burstRings: { mesh: THREE.Mesh; age: number }[] = [];
   public onTrainingUpdate?: (state: TrainingState) => void;
   public onTrainingComplete?: (state: TrainingState) => void;
-  public onTrainingSfx?: (kind: "hit" | "dash" | "hurt" | "finish") => void;
+  public onTrainingSfx?: (kind: "hit" | "dash" | "jump" | "hurt" | "finish") => void;
 
   private zoneGroups: Record<ZoneId, THREE.Group> = {
     plaza: new THREE.Group(),
@@ -119,10 +163,10 @@ export class CampusWorld {
   private particles: THREE.Points;
 
   constructor(hero: HeroConfig) {
-    this.hemi = new THREE.HemisphereLight(0xcbe8ff, 0x7c5f48, 1.3);
+    this.hemi = new THREE.HemisphereLight(0xb8dcff, 0x5c4738, 0.62);
     this.group.add(this.hemi);
 
-    this.sunDir = new THREE.DirectionalLight(0xfff5e4, 1.9);
+    this.sunDir = new THREE.DirectionalLight(0xfff1dc, 1.15);
     this.sunDir.position.set(18, 32, 16);
     this.sunDir.castShadow = true;
     this.sunDir.shadow.mapSize.set(1024, 1024);
@@ -277,40 +321,64 @@ export class CampusWorld {
     parent.add(tree);
   }
 
-  private buildPlaza(texLoader: THREE.TextureLoader) {
+  private createSkyDomeTexture(): THREE.CanvasTexture {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 512;
+    const ctx = c.getContext("2d")!;
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0.0, "#1d4ed8");
+    grad.addColorStop(0.32, "#3b82f6");
+    grad.addColorStop(0.58, "#7dd3fc");
+    grad.addColorStop(0.78, "#cbd5e1");
+    grad.addColorStop(1.0, "#475569");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle soft atmospheric cloud streaks high in the sky
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    for (let i = 0; i < 18; i++) {
+      const cx = (i * 83) % 512;
+      const cy = 155 + (i % 5) * 26;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 55 + (i % 3) * 24, 9 + (i % 3) * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private buildPlaza(_texLoader: THREE.TextureLoader) {
     const g = this.zoneGroups.plaza;
     const obs = this.zoneObstacles.plaza;
     const inter = this.zoneInteractables.plaza;
 
-    // Distant horizon sky dome (radius 110 so it feels expansive and atmospheric!)
-    const skyTex = texLoader.load("assets/art/b0.webp");
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    skyTex.wrapS = THREE.RepeatWrapping;
-    skyTex.repeat.set(2, 1);
-
-    const panorama = new THREE.Mesh(
-      new THREE.CylinderGeometry(110, 110, 68, 48, 1, true),
+    // Crisp procedural atmospheric sky dome (zero blurry stretched photo up close!)
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(140, 32, 20),
       new THREE.MeshBasicMaterial({
-        map: skyTex,
+        map: this.createSkyDomeTexture(),
         side: THREE.BackSide,
         fog: false,
       }),
     );
-    panorama.position.y = 22;
-    g.add(panorama);
+    g.add(skyDome);
 
+    // Balanced warm stone travertine Plaza floor (readable, crisp, never blinding!)
     const floorTex = createCampusFloorTextures();
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(26, 27, 1, 48),
       new THREE.MeshStandardMaterial({
+        color: 0xc2b8a8,
         map: floorTex.map,
         bumpMap: floorTex.bumpMap,
-        bumpScale: 0.08,
-        emissive: 0xffffff,
+        bumpScale: 0.09,
+        emissive: 0x38bdf8,
         emissiveMap: floorTex.emissiveMap,
-        emissiveIntensity: 0.55,
-        roughness: 0.44,
-        metalness: 0.16,
+        emissiveIntensity: 0.16,
+        roughness: 0.62,
+        metalness: 0.08,
       }),
     );
     floor.position.y = -0.5;
@@ -319,26 +387,32 @@ export class CampusWorld {
 
     const marbleTex = createMarbleColumnTextures();
     const marbleMat = new THREE.MeshStandardMaterial({
+      color: 0xd6cfc2,
       map: marbleTex.map,
       bumpMap: marbleTex.bumpMap,
       bumpScale: 0.09,
-      roughness: 0.36,
-      metalness: 0.12,
+      roughness: 0.5,
+      metalness: 0.08,
     });
     const cleanMarbleMat = new THREE.MeshStandardMaterial({
-      color: 0xf4efe6,
-      roughness: 0.35,
-      metalness: 0.1,
+      color: 0xd5cec2,
+      roughness: 0.48,
+      metalness: 0.08,
+    });
+    const slateTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.45,
+      metalness: 0.35,
     });
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xeab308,
-      roughness: 0.25,
-      metalness: 0.78,
+      color: 0xd49b1a,
+      roughness: 0.3,
+      metalness: 0.72,
     });
     const bannerTex = createAcademyBannerTexture();
     const bannerMat = new THREE.MeshStandardMaterial({
       map: bannerTex,
-      roughness: 0.55,
+      roughness: 0.6,
       side: THREE.DoubleSide,
     });
 
@@ -367,8 +441,8 @@ export class CampusWorld {
       new THREE.MeshStandardMaterial({
         color: 0x00f5d4,
         emissive: 0x06b6d4,
-        emissiveIntensity: 1.5,
-        roughness: 0.1,
+        emissiveIntensity: 1.15,
+        roughness: 0.15,
       }),
     );
     const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 32), goldMat);
@@ -383,10 +457,10 @@ export class CampusWorld {
       id: "plaza-train",
       kind: "activity",
       activityId: "train",
-      label: "CRISTAL D'ENTRAÎNEMENT",
-      sublabel: "S'entraîner (+10 PV & +4 ATQ · Passe le temps)",
+      label: "⚡ CRISTAL D'ENTRAÎNEMENT (3 DÉFIS)",
+      sublabel: "Cristaux · Survie Ondes · Combo Mannequin (+ATQ & PV)",
       position: new THREE.Vector3(0, 3.2, 0),
-      radius: 4.1,
+      radius: 5.2,
       accentHex: "#00f5d4",
     });
 
@@ -396,7 +470,7 @@ export class CampusWorld {
       roughness: 0.35,
       metalness: 0.75,
     });
-    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfde68a });
 
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
@@ -469,14 +543,100 @@ export class CampusWorld {
       }
     }
 
-    // Perimeter Marble Balustrade Ring
-    const balus = new THREE.Mesh(
-      new THREE.TorusGeometry(24.6, 0.22, 8, 64),
+    // Crisp 3D Perimeter Stone Parapet Wall + Balusters + Upper Colonnade Entablature Ring
+    const lowWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(24.9, 25.1, 0.72, 48, 1, true),
       cleanMarbleMat,
     );
+    lowWall.position.y = 0.36;
+    lowWall.material.side = THREE.DoubleSide;
+    g.add(lowWall);
+
+    const balus = new THREE.Mesh(
+      new THREE.TorusGeometry(24.6, 0.24, 8, 64),
+      slateTrimMat,
+    );
     balus.rotation.x = Math.PI / 2;
-    balus.position.y = 1.15;
+    balus.position.y = 1.25;
     g.add(balus);
+
+    for (let b = 0; b < 48; b++) {
+      const a = (b / 48) * Math.PI * 2;
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.11, 0.6, 6),
+        cleanMarbleMat,
+      );
+      post.position.set(Math.sin(a) * 24.6, 0.95, Math.cos(a) * 24.6);
+      g.add(post);
+    }
+
+    // Upper Stone Colonnade Entablature + Gold Cornice connecting the columns
+    const upperBeam = new THREE.Mesh(
+      new THREE.TorusGeometry(23.2, 0.62, 8, 64),
+      cleanMarbleMat,
+    );
+    upperBeam.rotation.x = Math.PI / 2;
+    upperBeam.position.y = 9.75;
+    g.add(upperBeam);
+
+    const upperGoldTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(22.75, 0.14, 6, 64),
+      goldMat,
+    );
+    upperGoldTrim.rotation.x = Math.PI / 2;
+    upperGoldTrim.position.y = 9.3;
+    g.add(upperGoldTrim);
+
+    // Crisp 3D Distant Academy Skyline Towers & Floating Crystal Spires around the Plaza
+    const towerMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4d6b,
+      roughness: 0.65,
+      metalness: 0.2,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.5,
+      metalness: 0.4,
+    });
+    const towerWinMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+    });
+    for (let t = 0; t < 16; t++) {
+      const a = (t / 16) * Math.PI * 2 + 0.18;
+      const dist = 46 + (t % 3) * 11;
+      const h = 16 + (t % 4) * 7.5;
+      const w = 5.2 + (t % 3) * 2.2;
+      const tx = Math.sin(a) * dist;
+      const tz = Math.cos(a) * dist;
+
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), towerMat);
+      tower.position.set(tx, h * 0.5 - 6, tz);
+      tower.lookAt(0, h * 0.5 - 6, 0);
+      g.add(tower);
+
+      const spire = new THREE.Mesh(
+        new THREE.ConeGeometry(w * 0.72, 6.5 + (t % 3) * 2.5, 4),
+        roofMat,
+      );
+      spire.position.set(tx, h - 6 + 3.25 + (t % 3) * 1.25, tz);
+      spire.rotation.y = a + Math.PI / 4;
+      g.add(spire);
+
+      // Crisp illuminated vertical academy window strip
+      const winStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(w * 0.32, h * 0.52),
+        towerWinMat,
+      );
+      winStrip.position.set(
+        Math.sin(a) * (dist - w * 0.52),
+        h * 0.55 - 5,
+        Math.cos(a) * (dist - w * 0.52),
+      );
+      winStrip.lookAt(0, h * 0.55 - 5, 0);
+      g.add(winStrip);
+    }
 
     // West Arch: L'ÉCOLE (Salle de Classe)
     this.addZoneArch(g, -14.5, 0, Math.PI / 2, 0x38bdf8);
@@ -1181,6 +1341,13 @@ export class CampusWorld {
     this.heroLight.color.setHex(hero.accentColor);
   }
 
+  public triggerJump() {
+    if (this.playerPos.y > 0.06) return;
+    this.velY = 10.8;
+    this.onTrainingSfx?.("jump");
+    this.spawnBurstRing(this.playerPos.x, this.playerPos.z, 0x38bdf8);
+  }
+
   public triggerDash() {
     if (this.dashCooldown > 0) return;
     this.dashTimer = 0.24;
@@ -1201,29 +1368,49 @@ export class CampusWorld {
     if (!this.trainingActive) return;
     this.attackAnimTimer = 0.32;
     this.comboStep++;
-    this.checkTrainingTargetHits(3.6);
+    if (this.trainingMode === "crystals") {
+      this.checkTrainingTargetHits(3.7);
+    } else if (this.trainingMode === "dummy") {
+      this.tryHitDummy(false);
+    }
   }
 
-  public startTrainingChallenge() {
+  public startTrainingChallenge(mode: TrainingMode = "crystals") {
     if (this.currentZone !== "plaza") this.setZone("plaza");
     this.stopTrainingChallenge();
     if (!this.trainingGroup.parent) {
       this.zoneGroups.plaza.add(this.trainingGroup);
     }
+    this.trainingMode = mode;
     this.trainingActive = true;
-    this.trainingTime = 20.0;
+    this.trainingTime = 24.0;
     this.trainingScore = 0;
     this.trainingCombo = 0;
-    this.shockwaveTimer = 2.6;
-    this.shockwaveRadius = 0;
-    this.playerPos.set(0, 0, 9.5);
+    this.shockwaveTimer = mode === "waves" ? 1.2 : 2.6;
+    this.meteorTimer = 1.6;
+    this.survivalTick = 0;
+    this.dummyHitCd = 0;
+    this.playerPos.set(0, 0, 10.5);
     this.velX = 0;
+    this.velY = 0;
     this.velZ = 0;
 
-    for (let i = 0; i < 3; i++) {
-      this.spawnTrainingTarget();
+    if (mode === "crystals") {
+      for (let i = 0; i < 4; i++) {
+        this.spawnTrainingTarget(i === 3);
+      }
+      this.emitTrainingState(
+        "⚡ DÉTRUISEZ LES CRISTAUX ! Sautez (ESPACE) pour les verts en l'air & les ondes rouges !",
+      );
+    } else if (mode === "waves") {
+      this.spawnShockwave(0, 0, 7.6);
+      this.emitTrainingState(
+        "🦘 SAUTEZ (ESPACE) par-dessus les ondes rouges & fuyez les cercles météores !",
+      );
+    } else {
+      this.buildHoloDummy();
+      this.pickNextDummyRequirement();
     }
-    this.emitTrainingState("⚡ DÉTRUISEZ LES CRISTAUX ! (ESQUIVEZ LES ONDES ROUGES)");
   }
 
   public stopTrainingChallenge() {
@@ -1232,49 +1419,56 @@ export class CampusWorld {
       this.trainingGroup.remove(this.trainingGroup.children[0]);
     }
     this.trainingTargets = [];
-    this.shockwaveRing = null;
+    this.shockwaves = [];
+    this.meteors = [];
     this.burstRings = [];
+    this.dummyGroup = null;
+    this.dummyCoreMat = null;
+    this.dummyRingMat = null;
   }
 
-  private spawnTrainingTarget() {
-    const isGold = Math.random() < 0.28;
-    const color = isGold ? 0xffc300 : 0x00f5d4;
+  private spawnTrainingTarget(forceAerial = false) {
+    const roll = Math.random();
+    const aerial = forceAerial || roll < 0.28;
+    const isGold = !aerial && roll < 0.56;
+    const color = aerial ? 0x22c55e : isGold ? 0xffc300 : 0x00f5d4;
     const ang = Math.random() * Math.PI * 2;
     const dist = 6.2 + Math.random() * 9.5;
     const x = Math.cos(ang) * dist;
     const z = Math.sin(ang) * dist;
+    const y = aerial ? 2.55 : 1.35;
 
     const g = new THREE.Group();
     g.position.set(x, 0, z);
 
     const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(isGold ? 0.65 : 0.55, 0),
+      new THREE.OctahedronGeometry(aerial ? 0.68 : isGold ? 0.62 : 0.54, 0),
       new THREE.MeshStandardMaterial({
         color,
         emissive: color,
-        emissiveIntensity: 1.8,
-        roughness: 0.15,
+        emissiveIntensity: 1.4,
+        roughness: 0.18,
       }),
     );
-    crystal.position.y = 1.45;
+    crystal.position.y = y;
 
     const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.4, 5.5, 10, 1, true),
+      new THREE.CylinderGeometry(0.12, 0.36, 5.2, 10, 1, true),
       new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.22,
         side: THREE.DoubleSide,
       }),
     );
-    beacon.position.y = 2.75;
+    beacon.position.y = 2.6;
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.9, 1.12, 24),
+      new THREE.RingGeometry(0.85, 1.08, 24),
       new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.8,
+        opacity: 0.78,
         side: THREE.DoubleSide,
       }),
     );
@@ -1286,10 +1480,233 @@ export class CampusWorld {
     this.trainingTargets.push({
       mesh: g,
       x,
+      y,
       z,
-      points: isGold ? 2 : 1,
+      points: aerial ? 3 : isGold ? 2 : 1,
       color,
+      aerial,
     });
+  }
+
+  private spawnShockwave(originX = 0, originZ = 0, speed = 7.6) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.88, 1.0, 56),
+      new THREE.MeshBasicMaterial({
+        color: 0xff2a6d,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(originX, 0.14, originZ);
+    this.trainingGroup.add(ring);
+    this.shockwaves.push({
+      mesh: ring,
+      originX,
+      originZ,
+      radius: 2.2,
+      speed,
+      resolved: false,
+    });
+  }
+
+  private spawnTrainingMeteor(targetX: number, targetZ: number) {
+    const dist = Math.hypot(targetX, targetZ);
+    const x = dist > 18 ? (targetX / dist) * 18 : targetX;
+    const z = dist > 18 ? (targetZ / dist) * 18 : targetZ;
+    const r = 2.7;
+
+    const g = new THREE.Group();
+    g.position.set(x, 0.1, z);
+
+    const border = new THREE.Mesh(
+      new THREE.RingGeometry(r - 0.14, r, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+      }),
+    );
+    border.rotation.x = -Math.PI / 2;
+
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xff2a6d,
+        transparent: true,
+        opacity: 0.38,
+        side: THREE.DoubleSide,
+      }),
+    );
+    fill.rotation.x = -Math.PI / 2;
+    fill.scale.setScalar(0.05);
+
+    g.add(border, fill);
+    this.trainingGroup.add(g);
+    this.meteors.push({
+      group: g,
+      fill,
+      x,
+      z,
+      radius: r,
+      age: 0,
+      duration: 1.45,
+    });
+  }
+
+  private buildHoloDummy() {
+    const g = new THREE.Group();
+    this.dummyPos.set(0, 0, 5.8);
+    g.position.copy(this.dummyPos);
+
+    this.dummyCoreMat = new THREE.MeshStandardMaterial({
+      color: 0x00f5d4,
+      emissive: 0x00f5d4,
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+      metalness: 0.5,
+    });
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.35,
+      metalness: 0.75,
+    });
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.35, 0.32, 8),
+      armorMat,
+    );
+    base.position.y = 0.16;
+
+    const torso = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.35, 1.25, 8),
+      armorMat,
+    );
+    torso.position.y = 1.25;
+
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.48, 0),
+      this.dummyCoreMat,
+    );
+    core.position.y = 1.32;
+
+    const head = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 1),
+      this.dummyCoreMat,
+    );
+    head.position.y = 2.25;
+
+    this.dummyRingMat = new THREE.MeshBasicMaterial({
+      color: 0x00f5d4,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.75, 2.05, 36),
+      this.dummyRingMat,
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+
+    g.add(base, torso, core, head, ring);
+    this.trainingGroup.add(g);
+    this.dummyGroup = g;
+  }
+
+  private pickNextDummyRequirement() {
+    const modes: ("ground" | "jump" | "dash")[] = ["ground", "jump", "dash"];
+    const next = modes[Math.floor(Math.random() * modes.length)];
+    this.dummyReq = next;
+    this.dummyReqTimer = 3.2;
+
+    // Teleport dummy around the arena so the player actively repositions!
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 6.2 + Math.random() * 5.2;
+    this.dummyPos.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+    if (this.dummyGroup) this.dummyGroup.position.copy(this.dummyPos);
+
+    const col = next === "ground" ? 0x00f5d4 : next === "jump" ? 0xffc300 : 0xd946ef;
+    this.dummyCoreMat?.color.setHex(col);
+    this.dummyCoreMat?.emissive.setHex(col);
+    this.dummyRingMat?.color.setHex(col);
+
+    if (next === "ground") {
+      this.emitTrainingState(
+        "🩵 AURA CYAN : Approche & FRAPPE AU SOL (Clic / J / E) -> +2 PTS !",
+      );
+    } else if (next === "jump") {
+      this.emitTrainingState(
+        "💛 AURA OR : SAUTE (ESPACE) + FRAPPE EN L'AIR près du Mannequin -> +3 PTS !",
+      );
+    } else {
+      this.emitTrainingState(
+        "💜 AURA MAGENTA : DASH (SHIFT) à travers le Mannequin -> +3 PTS !",
+      );
+    }
+  }
+
+  private tryHitDummy(fromDashContact: boolean) {
+    if (!this.dummyGroup || this.dummyHitCd > 0) return;
+    const d = Math.hypot(
+      this.playerPos.x - this.dummyPos.x,
+      this.playerPos.z - this.dummyPos.z,
+    );
+    if (d > 3.9) return;
+
+    const airborne = this.playerPos.y > 0.55;
+    const dashing = this.dashTimer > 0 || fromDashContact;
+    let matched = false;
+    let pts = 0;
+
+    if (this.dummyReq === "ground" && !airborne && !fromDashContact) {
+      matched = true;
+      pts = 2;
+    } else if (this.dummyReq === "jump" && airborne) {
+      matched = true;
+      pts = 3;
+    } else if (this.dummyReq === "dash" && dashing) {
+      matched = true;
+      pts = 3;
+    }
+
+    if (matched) {
+      this.dummyHitCd = 0.45;
+      this.trainingCombo++;
+      this.trainingScore += pts;
+      this.attackAnimTimer = 0.32;
+      this.comboStep++;
+      this.spawnBurstRing(
+        this.dummyPos.x,
+        this.dummyPos.z,
+        this.dummyReq === "ground"
+          ? 0x00f5d4
+          : this.dummyReq === "jump"
+            ? 0xffc300
+            : 0xd946ef,
+      );
+      this.onTrainingSfx?.("hit");
+      const msg =
+        this.dummyReq === "jump"
+          ? `🦘 FRAPPE AÉRIENNE PARFAITE ! +3 PTS (COMBO x${this.trainingCombo})`
+          : this.dummyReq === "dash"
+            ? `💨 PERCÉE DASH PARFAITE ! +3 PTS (COMBO x${this.trainingCombo})`
+            : `⚔️ COMBO AU SOL ! +2 PTS (COMBO x${this.trainingCombo})`;
+      this.pickNextDummyRequirement();
+      this.emitTrainingState(msg);
+    } else if (!fromDashContact) {
+      this.dummyHitCd = 0.35;
+      this.onTrainingSfx?.("hurt");
+      const hint =
+        this.dummyReq === "jump"
+          ? "Saute (ESPACE) avant de frapper !"
+          : this.dummyReq === "dash"
+            ? "Utilise DASH (SHIFT) à travers le mannequin !"
+            : "Frappe au sol !";
+      this.emitTrainingState(`❌ Mauvaise posture ! ${hint}`);
+    }
   }
 
   private spawnBurstRing(x: number, z: number, color: number) {
@@ -1304,7 +1721,12 @@ export class CampusWorld {
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(x, 0.14, z);
-    this.trainingGroup.add(ring);
+    if (this.trainingGroup.parent) {
+      this.trainingGroup.add(ring);
+    } else {
+      this.zoneGroups.plaza.add(this.trainingGroup);
+      this.trainingGroup.add(ring);
+    }
     this.burstRings.push({ mesh: ring, age: 0 });
   }
 
@@ -1312,7 +1734,8 @@ export class CampusWorld {
     for (let i = this.trainingTargets.length - 1; i >= 0; i--) {
       const t = this.trainingTargets[i];
       const d = Math.hypot(this.playerPos.x - t.x, this.playerPos.z - t.z);
-      if (d < hitRadius) {
+      const heightOk = !t.aerial || this.playerPos.y > 0.72;
+      if (d < hitRadius && heightOk) {
         this.trainingGroup.remove(t.mesh);
         this.trainingTargets.splice(i, 1);
         this.trainingCombo++;
@@ -1323,9 +1746,11 @@ export class CampusWorld {
         this.onTrainingSfx?.("hit");
         this.spawnTrainingTarget();
         this.emitTrainingState(
-          t.points > 1
-            ? `✨ CRISTAL OR +2 ! (COMBO x${this.trainingCombo})`
-            : `⚡ CIBLE DÉTRUITE ! (COMBO x${this.trainingCombo})`,
+          t.aerial
+            ? `🦘 CRISTAL AÉRIEN +3 ! (COMBO x${this.trainingCombo})`
+            : t.points > 1
+              ? `✨ CRISTAL OR +2 ! (COMBO x${this.trainingCombo})`
+              : `⚡ CIBLE DÉTRUITE ! (COMBO x${this.trainingCombo})`,
         );
       }
     }
@@ -1334,23 +1759,25 @@ export class CampusWorld {
   private computeTrainingResult(eventText?: string): TrainingState {
     const s = this.trainingScore;
     let rank: "S" | "A" | "B" | "C" = "C";
-    let atkReward = 3;
-    let hpReward = 5;
-    if (s >= 14) {
+    let atkReward = 4;
+    let hpReward = 8;
+    if (s >= 18) {
       rank = "S";
-      atkReward = 14;
+      atkReward = 15;
       hpReward = 25;
-    } else if (s >= 9) {
+    } else if (s >= 12) {
       rank = "A";
-      atkReward = 9;
-      hpReward = 15;
-    } else if (s >= 5) {
+      atkReward = 10;
+      hpReward = 18;
+    } else if (s >= 6) {
       rank = "B";
-      atkReward = 5;
-      hpReward = 10;
+      atkReward = 6;
+      hpReward = 12;
     }
     return {
       active: this.trainingActive,
+      mode: this.trainingMode,
+      modeLabel: TRAINING_MODE_LABELS[this.trainingMode],
       timeLeft: Math.max(0, this.trainingTime),
       score: s,
       combo: this.trainingCombo,
@@ -1369,77 +1796,133 @@ export class CampusWorld {
     if (!this.trainingActive) return;
 
     this.trainingTime -= dt;
-    this.trainingTargets.forEach((t, idx) => {
-      t.mesh.children[0].rotation.y = time * 2.8 + idx;
-      t.mesh.children[0].position.y = 1.45 + Math.sin(time * 4 + idx) * 0.18;
-    });
+    if (this.dummyHitCd > 0) this.dummyHitCd = Math.max(0, this.dummyHitCd - dt);
 
-    // Auto-slash when dashing or running right into a target
-    this.checkTrainingTargetHits(this.dashTimer > 0 ? 2.8 : 2.05);
+    // Drill-specific logic
+    if (this.trainingMode === "crystals") {
+      this.trainingTargets.forEach((t, idx) => {
+        t.mesh.children[0].rotation.y = time * 2.8 + idx;
+        t.mesh.children[0].position.y = t.y + Math.sin(time * 4 + idx) * 0.16;
+      });
+      this.checkTrainingTargetHits(this.dashTimer > 0 ? 2.85 : 2.15);
 
-    // Expanding red shockwave ring from central crystal!
-    this.shockwaveTimer -= dt;
-    if (this.shockwaveTimer <= 0 && !this.shockwaveRing) {
-      this.shockwaveRadius = 2.6;
-      this.shockwaveHitThisPulse = false;
-      this.shockwaveRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.92, 1.0, 48),
-        new THREE.MeshBasicMaterial({
-          color: 0xff2a6d,
-          transparent: true,
-          opacity: 0.9,
-          side: THREE.DoubleSide,
-        }),
-      );
-      this.shockwaveRing.rotation.x = -Math.PI / 2;
-      this.shockwaveRing.position.y = 0.12;
-      this.trainingGroup.add(this.shockwaveRing);
+      this.shockwaveTimer -= dt;
+      if (this.shockwaveTimer <= 0) {
+        this.spawnShockwave(0, 0, 7.6);
+        this.shockwaveTimer = 3.6;
+      }
+    } else if (this.trainingMode === "waves") {
+      // Escalating shockwaves + double waves + ground meteors!
+      this.survivalTick += dt;
+      if (this.survivalTick >= 2.8) {
+        this.survivalTick = 0;
+        this.trainingScore += 1;
+      }
+      this.shockwaveTimer -= dt;
+      if (this.shockwaveTimer <= 0) {
+        this.spawnShockwave(0, 0, 8.4);
+        if (this.trainingTime < 14) {
+          // Follow-up twin wave!
+          setTimeout(() => {
+            if (this.trainingActive && this.trainingMode === "waves") {
+              this.spawnShockwave(0, 0, 8.4);
+            }
+          }, 680);
+        }
+        this.shockwaveTimer = this.trainingTime < 10 ? 2.1 : 2.6;
+      }
+      this.meteorTimer -= dt;
+      if (this.meteorTimer <= 0) {
+        this.spawnTrainingMeteor(this.playerPos.x, this.playerPos.z);
+        this.meteorTimer = 2.0;
+      }
+    } else if (this.trainingMode === "dummy") {
+      if (this.dummyGroup) {
+        this.dummyGroup.children[2].rotation.y = time * 3.0;
+        this.dummyGroup.children[3].position.y = 2.25 + Math.sin(time * 4.5) * 0.08;
+      }
+      // Allow dashing straight into magenta dummy OR jumping into gold dummy
+      if (this.dashTimer > 0 && this.dummyReq === "dash") {
+        this.tryHitDummy(true);
+      } else if (this.playerPos.y > 0.6 && this.dummyReq === "jump") {
+        const d = Math.hypot(
+          this.playerPos.x - this.dummyPos.x,
+          this.playerPos.z - this.dummyPos.z,
+        );
+        if (d < 2.2) this.tryHitDummy(false);
+      }
+
+      this.dummyReqTimer -= dt;
+      if (this.dummyReqTimer <= 0) {
+        this.pickNextDummyRequirement();
+      }
+      this.shockwaveTimer -= dt;
+      if (this.shockwaveTimer <= 0) {
+        this.spawnShockwave(this.dummyPos.x, this.dummyPos.z, 7.2);
+        this.shockwaveTimer = 4.0;
+      }
     }
 
-    if (this.shockwaveRing) {
-      this.shockwaveRadius += dt * 7.8;
-      this.shockwaveRing.scale.set(
-        this.shockwaveRadius,
-        this.shockwaveRadius,
-        1,
+    // Update all active shockwaves (can JUMP cleanly over them OR dash through!)
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.radius += dt * sw.speed;
+      sw.mesh.scale.set(sw.radius, sw.radius, 1);
+
+      const playerDist = Math.hypot(
+        this.playerPos.x - sw.originX,
+        this.playerPos.z - sw.originZ,
       );
-      const playerDist = Math.hypot(this.playerPos.x, this.playerPos.z);
-      if (
-        !this.shockwaveHitThisPulse &&
-        Math.abs(playerDist - this.shockwaveRadius) < 0.72
-      ) {
-        if (this.dashTimer > 0) {
-          this.shockwaveHitThisPulse = true;
+      if (!sw.resolved && Math.abs(playerDist - sw.radius) < 0.72) {
+        sw.resolved = true;
+        if (this.playerPos.y > 0.62) {
+          this.trainingCombo++;
+          this.trainingScore += 2;
+          this.onTrainingSfx?.("jump");
+          this.emitTrainingState(
+            `🦘 SAUT PARFAIT PAR-DESSUS L'ONDE ! +2 PTS (COMBO x${this.trainingCombo})`,
+          );
+        } else if (this.dashTimer > 0) {
+          this.trainingCombo++;
           this.trainingScore += 1;
           this.onTrainingSfx?.("dash");
-          this.emitTrainingState("💨 ESQUIVE PARFAITE DE L'ONDE ! (+1 PT)");
+          this.emitTrainingState("💨 ESQUIVE DASH DE L'ONDE ! +1 PT");
         } else {
-          this.shockwaveHitThisPulse = true;
           this.trainingCombo = 0;
           this.trainingTime = Math.max(0.1, this.trainingTime - 1.2);
           this.onTrainingSfx?.("hurt");
-          this.emitTrainingState("💥 TOUCHÉ PAR L'ONDE ! (-1.2s · Esquive avec ESPACE)");
+          this.emitTrainingState(
+            "💥 TOUCHÉ PAR L'ONDE ! (-1.2s · Saute avec ESPACE !)",
+          );
         }
       }
-      if (this.shockwaveRadius > 19.5) {
-        this.trainingGroup.remove(this.shockwaveRing);
-        this.shockwaveRing = null;
-        this.shockwaveTimer = 3.2;
+
+      if (sw.radius > 22.5) {
+        this.trainingGroup.remove(sw.mesh);
+        this.shockwaves.splice(i, 1);
       }
     }
 
-    // Animate burst rings
-    for (let i = this.burstRings.length - 1; i >= 0; i--) {
-      const b = this.burstRings[i];
-      b.age += dt;
-      const t = b.age / 0.42;
+    // Update active ground meteors (for Waves & Meteors drill)
+    for (let i = this.meteors.length - 1; i >= 0; i--) {
+      const m = this.meteors[i];
+      m.age += dt;
+      const t = m.age / m.duration;
+      m.fill.scale.setScalar(Math.min(1, t));
       if (t >= 1) {
-        this.trainingGroup.remove(b.mesh);
-        this.burstRings.splice(i, 1);
-      } else {
-        const s = 1 + t * 4.5;
-        b.mesh.scale.set(s, s, 1);
-        (b.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+        const d = Math.hypot(this.playerPos.x - m.x, this.playerPos.z - m.z);
+        this.spawnBurstRing(m.x, m.z, 0xff2a6d);
+        if (d < m.radius && this.dashTimer <= 0) {
+          this.trainingCombo = 0;
+          this.trainingTime = Math.max(0.1, this.trainingTime - 1.3);
+          this.onTrainingSfx?.("hurt");
+          this.emitTrainingState("☄️ TOUCHÉ PAR UN MÉTÉORE ! (-1.3s)");
+        } else {
+          this.trainingScore += 1;
+          this.emitTrainingState("✨ MÉTÉORE ESQUIVÉ ! +1 PT");
+        }
+        this.trainingGroup.remove(m.group);
+        this.meteors.splice(i, 1);
       }
     }
 
@@ -1489,9 +1972,25 @@ export class CampusWorld {
     }
     pAttr.needsUpdate = true;
 
+    // Always animate ground burst rings (jump, dash, target smash)
+    for (let i = this.burstRings.length - 1; i >= 0; i--) {
+      const b = this.burstRings[i];
+      b.age += dt;
+      const t = b.age / 0.42;
+      if (t >= 1) {
+        this.trainingGroup.remove(b.mesh);
+        this.burstRings.splice(i, 1);
+      } else {
+        const s = 1 + t * 4.2;
+        b.mesh.scale.set(s, s, 1);
+        (b.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      }
+    }
+
     if (isTitleMode) {
       this.player.root.position.set(0, 0, 8.5);
       this.player.root.rotation.y = -0.22 + Math.sin(time * 0.5) * 0.22;
+      this.player.auraRing.position.y = 0.03;
       this.player.updateAnim(dt, time, 0);
       camera.position.set(
         -1.2 + Math.sin(time * 0.35) * 0.2,
@@ -1500,17 +1999,27 @@ export class CampusWorld {
       );
       camera.lookAt(-0.72, 1.15, 8.5);
       this.heroLight.color.setHex(0xfff1e0);
-      this.heroLight.intensity = 2.2;
+      this.heroLight.intensity = 1.6;
       this.heroLight.position.set(-0.6, 2.2, 10.6);
       return null;
     }
-    this.heroLight.intensity = 2.5;
+    this.heroLight.intensity = 1.5;
 
     this.cameraYaw -= input.camTurn * dt * 2.2;
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
     if (this.attackAnimTimer > 0) {
       this.attackAnimTimer = Math.max(0, this.attackAnimTimer - dt);
+    }
+
+    // Real 3D Jump & Gravity Physics
+    if (this.playerPos.y > 0 || this.velY > 0) {
+      this.velY -= 26.5 * dt;
+      this.playerPos.y += this.velY * dt;
+      if (this.playerPos.y <= 0) {
+        this.playerPos.y = 0;
+        this.velY = 0;
+      }
     }
 
     // Smooth console-style acceleration & braking (ZERO jerky stop-start!)
@@ -1571,8 +2080,11 @@ export class CampusWorld {
       this.playerYaw += diff * Math.min(1, dt * 13);
     }
 
+    const airborne = this.playerPos.y > 0.08;
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
+    // Keep ground shadow/aura ring pinned on the floor so jump height reads clearly!
+    this.player.auraRing.position.y = 0.03 - this.playerPos.y;
     const attackPhase =
       this.attackAnimTimer > 0 ? 1 - this.attackAnimTimer / 0.32 : 0;
     this.player.updateAnim(
@@ -1583,8 +2095,13 @@ export class CampusWorld {
       false,
       this.dashTimer > 0,
       this.comboStep,
+      airborne,
     );
-    this.heroLight.position.set(this.playerPos.x, 2.2, this.playerPos.z);
+    this.heroLight.position.set(
+      this.playerPos.x,
+      this.playerPos.y + 2.2,
+      this.playerPos.z,
+    );
 
     // Subtle dynamic FOV boost when sprinting/dashing (feels super fast & smooth!)
     const targetFov =
@@ -1598,7 +2115,7 @@ export class CampusWorld {
     const desiredCamPos = new THREE.Vector3(
       this.playerPos.x +
         Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
-      this.playerPos.y + 2.0 + Math.sin(this.cameraPitch) * camDist,
+      this.playerPos.y * 0.45 + 2.0 + Math.sin(this.cameraPitch) * camDist,
       this.playerPos.z +
         Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
     );
