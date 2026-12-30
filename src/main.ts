@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -13,7 +14,11 @@ import {
   WEEKDAYS,
   ZoneId,
 } from "./game/data";
-import { DEV_LESSONS, DevLesson } from "./game/lessons";
+import {
+  CODE_REVIEW_MISSIONS,
+  CodeLine,
+  CodeReviewMission,
+} from "./game/lessons";
 import { SoundEngine } from "./audio/sound";
 import { CampusWorld, ZoneInteractable } from "./world/campus";
 import { CombatArena, FloatingPop } from "./combat/arena";
@@ -22,7 +27,7 @@ type GameMode = "title" | "campus" | "combat";
 
 const ZONE_LABELS: Record<ZoneId, string> = {
   plaza: "🏛️ PLACE CENTRALE",
-  school: "🏫 L'ÉCOLE (CLASSE)",
+  school: "🏫 L'ÉCOLE (CODE REVIEW)",
   hideout: "☕ REPAIRE CAFÉ",
 };
 
@@ -37,24 +42,26 @@ class DevonaGame {
   private mode: GameMode = "title";
   private heroIndex = 0;
   private chapterIndex = 0;
+  private customModelUrl: string | undefined = undefined;
 
-  // Persona 5 Royal Planning & Dev Knowledge Progression
+  // Persona 5 Royal Planning & Dev Progression
   private dayNumber = 12;
   private weekdayIdx = 0;
   private timeSlot: TimeSlot = 0;
   private daysLeft = CHAPTERS[0].deadlineDays;
   private bonusAtk = 0;
   private bonusMaxHp = 0;
-  private knowledgeRank = 0;
+  private bugsFixedTotal = 0;
   private socialBond = 0;
   private initialUltime = 35;
 
-  // Real Dev Lessons state
-  private nextLessonIdx = 0;
-  private completedLessons = new Set<number>();
-  private activeLesson: DevLesson | null = null;
-  private activeLessonIsReview = false;
-  private lessonCorrectAnswer = false;
+  // Interactive Code Review / Bug Hunt state
+  private nextMissionIdx = 0;
+  private completedMissions = new Set<number>();
+  private activeMission: CodeReviewMission | null = null;
+  private activeMissionIsReview = false;
+  private patchedLineNums = new Set<number>();
+  private inspectingLineNum: number | null = null;
 
   private campus: CampusWorld;
   private combat: CombatArena | null = null;
@@ -122,13 +129,18 @@ class DevonaGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.88;
+
+    // Real PBR / HDR Studio Environment Lighting via PMREMGenerator + RoomEnvironment!
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
 
     this.scene.background = new THREE.Color(0x38bdf8);
     this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0065);
 
     this.camera = new THREE.PerspectiveCamera(
-      54,
+      52,
       window.innerWidth / window.innerHeight,
       0.1,
       220,
@@ -138,9 +150,9 @@ class DevonaGame {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.26,
       0.38,
-      0.42,
-      0.85,
+      0.92,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -151,6 +163,7 @@ class DevonaGame {
     this.buildHeroSelector();
     this.bindEvents();
     this.bindTouchJoystick();
+    this.bindCustomModelImport();
     this.refreshCalendarHud();
     this.animate();
   }
@@ -162,6 +175,35 @@ class DevonaGame {
       this.lessonOpen ||
       this.notebookOpen
     );
+  }
+
+  private bindCustomModelImport() {
+    const input = document.getElementById(
+      "input-custom-model",
+    ) as HTMLInputElement;
+    const status = document.getElementById("custom-model-status")!;
+
+    const loadFile = (file: File) => {
+      if (!/\.(vrm|glb|gltf)$/i.test(file.name)) return;
+      if (this.customModelUrl) URL.revokeObjectURL(this.customModelUrl);
+      this.customModelUrl = URL.createObjectURL(file);
+      this.campus.setHero(HEROES[this.heroIndex], this.customModelUrl);
+      status.textContent = `✅ Modèle chargé : ${file.name}`;
+      this.sound.terminalSync();
+    };
+
+    input.addEventListener("change", () => {
+      const f = input.files?.[0];
+      if (f) loadFile(f);
+    });
+
+    // Drag & drop any .vrm or .glb right onto the game window!
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const f = e.dataTransfer?.files?.[0];
+      if (f) loadFile(f);
+    });
   }
 
   private buildHeroSelector() {
@@ -181,6 +223,9 @@ class DevonaGame {
         this.sound.unlock();
         this.sound.uiClick();
         this.heroIndex = idx;
+        this.customModelUrl = undefined;
+        document.getElementById("custom-model-status")!.textContent =
+          `Modèle VRoid anime : ${h.name}.vrm`;
         this.campus.setHero(HEROES[idx]);
         container
           .querySelectorAll(".hero-opt")
@@ -366,7 +411,7 @@ class DevonaGame {
       this.enterCombat(this.chapterIndex);
     });
 
-    // Classroom Dev Lesson Modal Events
+    // Code Review Bug Hunt Modal Events
     document
       .getElementById("btn-lesson-close")!
       .addEventListener("click", () => this.closeLessonModal());
@@ -379,44 +424,28 @@ class DevonaGame {
         if (showing) {
           this.elLessonVideo.pause();
           wrap.classList.add("hidden");
-        } else if (this.activeLesson?.video) {
-          this.elLessonVideo.src = this.activeLesson.video;
+        } else if (this.activeMission?.video) {
+          this.elLessonVideo.src = this.activeMission.video;
           wrap.classList.remove("hidden");
           this.elLessonVideo.play().catch(() => {});
         }
       });
 
     document
-      .getElementById("btn-lesson-quiz")!
-      .addEventListener("click", () => {
-        this.sound.uiClick();
-        this.elLessonVideo.pause();
-        if (this.activeLessonIsReview) {
-          this.closeLessonModal();
-          return;
-        }
-        this.showLessonQuizStep();
-      });
-
-    document
       .getElementById("btn-lesson-finish")!
       .addEventListener("click", () => {
-        if (!this.activeLesson) return;
-        const lesson = this.activeLesson;
-        const wasCorrect = this.lessonCorrectAnswer;
-        this.completedLessons.add(lesson.id);
-        this.nextLessonIdx = (lesson.id + 1) % DEV_LESSONS.length;
-
-        const atkGain = wasCorrect ? 12 : 6;
-        this.bonusAtk += atkGain;
-        if (wasCorrect) this.knowledgeRank++;
-
+        if (!this.activeMission) return;
+        const m = this.activeMission;
+        this.completedMissions.add(m.id);
+        this.nextMissionIdx = (m.id + 1) % CODE_REVIEW_MISSIONS.length;
         this.closeLessonModal();
-        this.advanceTimeSlot(
-          wasCorrect
-            ? `📚 ${lesson.title} · +${atkGain} ATQ & SAVOIR +1 !`
-            : `📚 ${lesson.title} · +${atkGain} ATQ !`,
-        );
+
+        if (!this.activeMissionIsReview) {
+          this.bonusAtk += 15;
+          this.advanceTimeSlot(`🐛 PR MERGÉE (${m.filename}) · +15 ATQ !`);
+        } else {
+          this.refreshCalendarHud();
+        }
       });
 
     // Main UI Buttons
@@ -480,78 +509,154 @@ class DevonaGame {
     });
   }
 
-  private openDevLesson(lesson: DevLesson, isReview = false) {
+  private openCodeReviewMission(mission: CodeReviewMission, isReview = false) {
     this.sound.uiClick();
-    this.activeLesson = lesson;
-    this.activeLessonIsReview = isReview;
-    this.lessonCorrectAnswer = false;
+    this.activeMission = mission;
+    this.activeMissionIsReview = isReview;
+    this.patchedLineNums.clear();
+    this.inspectingLineNum = null;
     this.lessonOpen = true;
 
-    document.getElementById("lesson-tag")!.textContent = lesson.tag;
-    document.getElementById("lesson-num")!.textContent =
-      `COURS ${lesson.id + 1} / ${DEV_LESSONS.length}`;
-    document.getElementById("lesson-title")!.textContent = lesson.title;
-    document.getElementById("lesson-summary")!.textContent = lesson.summary;
+    document.getElementById("lesson-tag")!.textContent = mission.tag;
+    document.getElementById("lesson-title")!.textContent = mission.title;
+    document.getElementById("review-filename")!.textContent = mission.filename;
+    document.getElementById("lesson-summary")!.textContent = mission.briefing;
+    document.getElementById("lesson-takeaway")!.textContent = mission.takeaway;
 
-    const ptsEl = document.getElementById("lesson-points")!;
-    ptsEl.innerHTML = lesson.keyPoints.map((p) => `<li>${p}</li>`).join("");
+    const term = document.getElementById("review-terminal")!;
+    term.textContent = mission.crashLog;
+    term.classList.remove("fixed");
 
-    document.getElementById("lesson-code")!.textContent = lesson.code;
-    document.getElementById("lesson-takeaway")!.textContent = lesson.takeaway;
+    document.getElementById("review-feedback-bar")!.classList.add("hidden");
+    document.getElementById("review-patch-box")!.classList.add("hidden");
+    document.getElementById("review-done-box")!.classList.add("hidden");
 
     const vidBtn = document.getElementById("btn-lesson-video")!;
-    const vidWrap = document.getElementById("lesson-video-wrap")!;
-    vidWrap.classList.add("hidden");
+    document.getElementById("lesson-video-wrap")!.classList.add("hidden");
     this.elLessonVideo.pause();
-    vidBtn.classList.toggle("hidden", !lesson.video);
+    vidBtn.classList.toggle("hidden", !mission.video);
 
-    const quizBtn = document.getElementById("btn-lesson-quiz")!;
-    quizBtn.textContent = isReview
-      ? "FERMER LA FICHE DE RÉVISION"
-      : "PASSER À LA QUESTION EN CLASSE →";
-
-    document.getElementById("lesson-study-view")!.classList.remove("hidden");
-    document.getElementById("lesson-quiz-view")!.classList.add("hidden");
+    this.renderCodeReviewLines();
     this.elLessonModal.classList.remove("hidden");
   }
 
-  private showLessonQuizStep() {
-    if (!this.activeLesson) return;
-    const q = this.activeLesson.classQuestion;
-    document.getElementById("lesson-study-view")!.classList.add("hidden");
-    document.getElementById("lesson-quiz-view")!.classList.remove("hidden");
-    document.getElementById("quiz-feedback")!.classList.add("hidden");
-    document.getElementById("quiz-prompt")!.textContent =
-      `Prof. Strategia t'interroge : ${q.prompt}`;
+  private renderCodeReviewLines() {
+    const m = this.activeMission;
+    if (!m) return;
 
-    const choicesEl = document.getElementById("quiz-choices")!;
-    choicesEl.innerHTML = "";
-    q.choices.forEach((choiceText, idx) => {
+    const totalBugs = m.lines.filter((l) => l.bug).length;
+    const fixedCount = this.patchedLineNums.size;
+    document.getElementById("review-bug-counter")!.textContent =
+      `🐛 BUGS PATCHÉS : ${fixedCount} / ${totalBugs}`;
+
+    const container = document.getElementById("review-code-lines")!;
+    container.innerHTML = "";
+
+    m.lines.forEach((line) => {
+      const isPatched = this.patchedLineNums.has(line.num);
+      const isInspecting = this.inspectingLineNum === line.num;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "quiz-opt";
-      btn.textContent = `${idx + 1}. ${choiceText}`;
-      btn.addEventListener("click", () => {
-        const correct = idx === q.correctIndex;
-        this.lessonCorrectAnswer = correct;
-        if (correct) this.sound.terminalSync();
-        else this.sound.uiClick();
-
-        choicesEl.querySelectorAll("button").forEach((b, bIdx) => {
-          (b as HTMLButtonElement).disabled = true;
-          if (bIdx === q.correctIndex) b.classList.add("correct");
-          else if (bIdx === idx) b.classList.add("wrong");
-        });
-
-        document.getElementById("quiz-result-title")!.textContent = correct
-          ? "🌟 EXCELLENT ! (+12 ATQ & SAVOIR +1)"
-          : "💡 PAS TOUT À FAIT ! (+6 ATQ · RETIENS L'ASTUCE)";
-        document.getElementById("quiz-explanation")!.textContent =
-          q.explanation;
-        document.getElementById("quiz-feedback")!.classList.remove("hidden");
-      });
-      choicesEl.appendChild(btn);
+      btn.className = `code-line${isPatched ? " patched" : ""}${isInspecting ? " inspecting-bug" : ""}`;
+      const displayCode =
+        isPatched && line.bug ? line.bug.fixedLine : line.text;
+      const prefix = isPatched ? "+" : isInspecting ? "-" : " ";
+      btn.innerHTML = `<span class="ln">${line.num}</span><span>${prefix} ${this.escapeHtml(displayCode)}</span>`;
+      btn.addEventListener("click", () => this.onCodeLineClick(line));
+      container.appendChild(btn);
     });
+
+    if (fixedCount >= totalBugs) {
+      const term = document.getElementById("review-terminal")!;
+      term.textContent = m.successLog;
+      term.classList.add("fixed");
+      document.getElementById("review-patch-box")!.classList.add("hidden");
+      document.getElementById("review-done-box")!.classList.remove("hidden");
+    }
+  }
+
+  private escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  private onCodeLineClick(line: CodeLine) {
+    const hintBar = document.getElementById("review-feedback-bar")!;
+    const patchBox = document.getElementById("review-patch-box")!;
+
+    if (this.patchedLineNums.has(line.num)) {
+      this.sound.uiClick();
+      hintBar.textContent = `✅ Ligne ${line.num} déjà patchée : ${line.bug?.why ?? ""}`;
+      hintBar.classList.remove("hidden");
+      patchBox.classList.add("hidden");
+      return;
+    }
+
+    if (!line.bug) {
+      this.sound.uiClick();
+      this.inspectingLineNum = null;
+      hintBar.textContent = `🔎 Ligne ${line.num} saine : ${line.hintIfClicked}`;
+      hintBar.classList.remove("hidden");
+      patchBox.classList.add("hidden");
+      this.renderCodeReviewLines();
+      return;
+    }
+
+    // Found a real bug line! Show inline Git Diff Patcher!
+    this.sound.terminalSync();
+    this.inspectingLineNum = line.num;
+    hintBar.classList.add("hidden");
+    this.renderCodeReviewLines();
+
+    const bug = line.bug;
+    document.getElementById("patch-issue-title")!.textContent =
+      `🐛 Ligne ${line.num} : ${bug.issueTitle}`;
+    document.getElementById("patch-removed-line")!.textContent =
+      `- ${line.text.trim()}`;
+
+    const opts = document.getElementById("patch-options")!;
+    opts.innerHTML = "";
+
+    // Randomize order deterministically by line number so good patch isn't always first
+    const choices =
+      line.num % 2 === 0
+        ? [
+            { text: bug.goodPatch, good: true },
+            { text: bug.badPatch, good: false },
+          ]
+        : [
+            { text: bug.badPatch, good: false },
+            { text: bug.goodPatch, good: true },
+          ];
+
+    choices.forEach((ch) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "patch-btn";
+      b.textContent = `+ ${ch.text}`;
+      b.addEventListener("click", () => {
+        if (ch.good) {
+          this.sound.weakChime();
+          this.patchedLineNums.add(line.num);
+          this.bugsFixedTotal++;
+          this.inspectingLineNum = null;
+          patchBox.classList.add("hidden");
+          hintBar.textContent = `✅ Patch appliqué ligne ${line.num} ! ${bug.why}`;
+          hintBar.classList.remove("hidden");
+          this.renderCodeReviewLines();
+        } else {
+          this.sound.hitPlayer();
+          b.classList.add("wrong-patch");
+          hintBar.textContent = `❌ Ce patch casse la compilation ou ne résout pas le bug ! Essaie l'autre diff.`;
+          hintBar.classList.remove("hidden");
+        }
+      });
+      opts.appendChild(b);
+    });
+
+    patchBox.classList.remove("hidden");
   }
 
   private closeLessonModal() {
@@ -567,18 +672,18 @@ class DevonaGame {
       this.toggleMap(false);
       const list = document.getElementById("notebook-list")!;
       list.innerHTML = "";
-      DEV_LESSONS.forEach((lesson) => {
-        const done = this.completedLessons.has(lesson.id);
+      CODE_REVIEW_MISSIONS.forEach((m) => {
+        const done = this.completedMissions.has(m.id);
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = `nb-item${done ? "" : " locked"}`;
         btn.innerHTML = `
-          <strong>${done ? "✅" : "📘"} ${lesson.title}</strong>
-          <small>${lesson.tag} — ${done ? "Débloqué · Cliquer pour réviser" : "Suis ce cours à l'École (ou clique pour un aperçu)"}</small>
+          <strong>${done ? "✅" : "🐛"} ${m.title}</strong>
+          <small>${m.tag} · ${m.filename} — ${done ? "PR mergée · Rejouer" : "Incident actif · Cliquer pour débugger"}</small>
         `;
         btn.addEventListener("click", () => {
           this.toggleNotebook(false);
-          this.openDevLesson(lesson, true);
+          this.openCodeReviewMission(m, done);
         });
         list.appendChild(btn);
       });
@@ -611,7 +716,7 @@ class DevonaGame {
     document.getElementById("cal-stats")!.innerHTML = `
       <span>⚔️ ATQ +${this.bonusAtk}</span>
       <span>❤️ PV +${this.bonusMaxHp}</span>
-      <span>📚 SAVOIR ${this.knowledgeRank}</span>
+      <span>🐛 BUGS ${this.bugsFixedTotal}</span>
     `;
     this.campus.applyTimeSlot(this.timeSlot);
   }
@@ -679,8 +784,8 @@ class DevonaGame {
       this.campus.setZone(zone);
       this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0065);
       this.scene.background = new THREE.Color(0x38bdf8);
-      this.bloomPass.strength = 0.38;
-      this.bloomPass.threshold = 0.85;
+      this.bloomPass.strength = 0.34;
+      this.bloomPass.threshold = 0.88;
       this.mode = "campus";
 
       this.elTitle.classList.add("hidden");
@@ -717,6 +822,7 @@ class DevonaGame {
         this.bonusAtk,
         this.bonusMaxHp,
         this.initialUltime,
+        this.customModelUrl,
       );
       this.combat.onFloatingPop = (pop) => this.spawnFloatingPop(pop);
       this.combat.onCutIn = (label, color) => this.showCutIn(label, color);
@@ -724,8 +830,8 @@ class DevonaGame {
 
       this.scene.fog = new THREE.FogExp2(0x160726, 0.015);
       this.scene.background = new THREE.Color(0x0c0416);
-      this.bloomPass.strength = 0.78;
-      this.bloomPass.threshold = 0.65;
+      this.bloomPass.strength = 0.72;
+      this.bloomPass.threshold = 0.68;
       this.mode = "combat";
 
       document.getElementById("boss-name")!.textContent = ch.bossName;
@@ -765,9 +871,11 @@ class DevonaGame {
 
     if (item.kind === "activity") {
       if (item.activityId === "class") {
-        // Open REAL interactive dev lesson!
-        const lesson = DEV_LESSONS[this.nextLessonIdx % DEV_LESSONS.length];
-        this.openDevLesson(lesson, false);
+        const mission =
+          CODE_REVIEW_MISSIONS[
+            this.nextMissionIdx % CODE_REVIEW_MISSIONS.length
+          ];
+        this.openCodeReviewMission(mission, false);
       } else if (item.activityId === "hangout") {
         this.socialBond++;
         this.bonusMaxHp += 20;

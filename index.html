@@ -62,11 +62,26 @@
 
         <div class="title-cta-row">
           <button id="btn-start-campus" class="cta-primary" type="button">
-            JOUER (CAMPUS &amp; COURS) →
+            JOUER (CAMPUS &amp; CODE REVIEW) →
           </button>
           <button id="btn-start-boss" class="cta-secondary" type="button">
             🔥 DONJON DIRECT
           </button>
+        </div>
+
+        <div class="model-import-row">
+          <label class="import-vrm-btn" for="input-custom-model">
+            📂 IMPORTER TON PERSO .VRM / .GLB (VRoid / Mixamo)
+          </label>
+          <input
+            id="input-custom-model"
+            type="file"
+            accept=".vrm,.glb,.gltf"
+            class="hidden"
+          />
+          <span id="custom-model-status" class="import-hint"
+            >Modèles anime VRoid .vrm chargés par défaut</span
+          >
         </div>
       </div>
     </section>
@@ -86,7 +101,7 @@
         <div class="cal-stats" id="cal-stats">
           <span>⚔️ ATQ +0</span>
           <span>❤️ PV +0</span>
-          <span>📚 SAVOIR 0</span>
+          <span>🐛 BUGS 0</span>
         </div>
       </div>
 
@@ -130,57 +145,68 @@
         <button id="dlg-close" class="cta-mini" type="button">OK</button>
       </div>
 
-      <!-- Persona 5 Interactive Dev Classroom Modal -->
+      <!-- Interactive Code Review / Bug Hunt IDE Modal (Zéro QCM !) -->
       <div id="lesson-modal" class="hidden">
-        <div class="lesson-card">
+        <div class="lesson-card review-ide-card">
           <div class="lesson-header">
             <img src="assets/art/p3.webp" alt="Prof. Strategia" />
             <div class="lesson-head-copy">
               <div class="lesson-tag-row">
-                <span class="lesson-badge" id="lesson-tag">DESIGN PATTERN</span>
-                <span class="lesson-step-label" id="lesson-num">COURS 1 / 6</span>
+                <span class="lesson-badge" id="lesson-tag">PATTERN STRATEGY</span>
+                <span class="lesson-step-label" id="review-bug-counter"
+                  >🐛 BUGS PATCHÉS : 0 / 2</span
+                >
               </div>
-              <h2 id="lesson-title">Le Pattern Strategy</h2>
+              <h2 id="lesson-title">PR #101 · Arme Impulsion ignorée</h2>
             </div>
             <button id="btn-lesson-close" class="pill-btn" type="button">✕</button>
           </div>
 
-          <!-- Step 1: Real Dev Lesson + Code + Video -->
-          <div id="lesson-study-view">
-            <p class="lesson-summary" id="lesson-summary"></p>
-            <ul class="lesson-points" id="lesson-points"></ul>
-
-            <pre class="lesson-code"><code id="lesson-code"></code></pre>
-
-            <div class="lesson-takeaway">
-              <strong>💡 À RETENIR :</strong> <span id="lesson-takeaway"></span>
-            </div>
-
-            <div id="lesson-video-wrap" class="hidden">
-              <video id="lesson-video" controls playsinline></video>
-            </div>
-
-            <div class="lesson-footer">
-              <button id="btn-lesson-video" class="cta-secondary hidden" type="button">
-                🎬 VIDÉO DU COURS
-              </button>
-              <button id="btn-lesson-quiz" class="cta-primary" type="button">
-                PASSER À LA QUESTION EN CLASSE →
-              </button>
-            </div>
+          <!-- Real Production Crash Terminal -->
+          <div id="review-terminal" class="crash-terminal">
+            ❌ FAIL CombatTest — Crash serveur
           </div>
 
-          <!-- Step 2: Persona 5 Classroom Question -->
-          <div id="lesson-quiz-view" class="hidden">
-            <div class="quiz-prompt" id="quiz-prompt"></div>
-            <div class="quiz-choices" id="quiz-choices"></div>
-            <div id="quiz-feedback" class="quiz-feedback hidden">
-              <strong id="quiz-result-title">EXCELLENT !</strong>
-              <p id="quiz-explanation"></p>
-              <button id="btn-lesson-finish" class="cta-primary" type="button">
-                VALIDER LE COURS →
-              </button>
+          <p class="lesson-summary" id="lesson-summary"></p>
+
+          <!-- Clickable VS Code / PR Source File -->
+          <div class="ide-window">
+            <div class="ide-tab-bar">
+              <span class="ide-file-tab" id="review-filename"
+                >CombatService.java</span
+              >
+              <span class="ide-tip">👆 Clique sur les lignes buggées</span>
             </div>
+            <div id="review-code-lines" class="ide-lines"></div>
+          </div>
+
+          <!-- Live Hint or Inline Git Diff Patcher -->
+          <div id="review-feedback-bar" class="review-hint-bar hidden"></div>
+
+          <div id="review-patch-box" class="patch-box hidden">
+            <div class="patch-issue" id="patch-issue-title">
+              🐛 Bug détecté ! Choisis le bon correctif Git :
+            </div>
+            <div class="patch-removed" id="patch-removed-line"></div>
+            <div class="patch-options" id="patch-options"></div>
+          </div>
+
+          <div id="lesson-video-wrap" class="hidden">
+            <video id="lesson-video" controls playsinline></video>
+          </div>
+
+          <div id="review-done-box" class="quiz-feedback hidden">
+            <strong>✅ SERVEUR RÉPARÉ ! (+15 ATQ &amp; SAVOIR +1)</strong>
+            <p id="lesson-takeaway"></p>
+            <button id="btn-lesson-finish" class="cta-primary" type="button">
+              MERGER LA PR &amp; VALIDER LE COURS →
+            </button>
+          </div>
+
+          <div class="lesson-footer">
+            <button id="btn-lesson-video" class="cta-secondary hidden" type="button">
+              🎬 VIDÉO EXPLICATIVE
+            </button>
           </div>
         </div>
       </div>
@@ -190,8 +216,8 @@
         <div class="lesson-card">
           <div class="map-header">
             <div>
-              <div class="result-kicker">CARNET DE RÉVISION DEVONA</div>
-              <h2>TES COURS DE DEV</h2>
+              <div class="result-kicker">MISSIONS CODE REVIEW · DEVONA</div>
+              <h2>TOUS LES INCIDENTS DEV</h2>
             </div>
             <button id="btn-notebook-close" class="pill-btn" type="button">✕</button>
           </div>

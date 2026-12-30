@@ -1,244 +1,460 @@
-export interface DevLesson {
-  id: number;
-  tag: string;
-  title: string;
-  summary: string;
-  keyPoints: string[];
-  code: string;
-  takeaway: string;
-  video?: string;
-  classQuestion: {
-    prompt: string;
-    choices: string[];
-    correctIndex: number;
-    explanation: string;
+export interface CodeLine {
+  num: number;
+  text: string;
+  hintIfClicked: string;
+  bug?: {
+    issueTitle: string;
+    badPatch: string;
+    goodPatch: string;
+    fixedLine: string;
+    why: string;
   };
 }
 
-export const DEV_LESSONS: DevLesson[] = [
+export interface CodeReviewMission {
+  id: number;
+  tag: string;
+  title: string;
+  filename: string;
+  crashLog: string;
+  successLog: string;
+  briefing: string;
+  takeaway: string;
+  video?: string;
+  lines: CodeLine[];
+}
+
+export const CODE_REVIEW_MISSIONS: CodeReviewMission[] = [
   {
     id: 0,
-    tag: "DESIGN PATTERN",
-    title: "Le Pattern Strategy",
-    summary:
-      "Séparer une action (ex: attaquer) de ses différentes implémentations (Épée, Arc, Choc) grâce à une interface commune, pour pouvoir changer de comportement à la volée sans multiplier les if/else.",
-    keyPoints: [
-      "Une interface définit le contrat commun : interface Arme { int frapper(); }",
-      "Chaque stratégie concrète (Epee, Arc, Choc) fournit son propre calcul.",
-      "Le Héros délègue simplement le coup à l'arme équipée : arme.frapper().",
-    ],
-    code: `interface Arme {
-  int frapper();
-}
-
-class Epee implements Arme {
-  public int frapper() { return 45; }
-}
-
-class Heros {
-  private Arme arme;
-  void equiper(Arme nouvelleArme) { this.arme = nouvelleArme; }
-  int attaquer() { return arme.frapper(); } // Délégation propre
-}`,
+    tag: "PATTERN STRATEGY",
+    title: "PR #101 · Arme Impulsion ignorée en combat",
+    filename: "CombatService.java",
+    crashLog:
+      "❌ FAIL CombatTest.frapperAvecImpulsion — Expected: 55, Actual: 10 (arme codée en dur !)",
+    successLog:
+      "✅ PASS 4/4 tests · Pattern Strategy actif — toutes les armes fonctionnent !",
+    briefing:
+      "Le combat de l'Académie crashe quand un joueur équipe une nouvelle arme. Trouve les 2 lignes couplées en dur et patche-les en Strategy.",
     takeaway:
-      "Idéal quand plusieurs algorithmes ou règles métier doivent évoluer indépendamment.",
+      "Dépendre de l'interface Arme + déléguer via arme.frapper() élimine les if/else rigides.",
     video: "assets/video/strategy.mp4",
-    classQuestion: {
-      prompt:
-        "« Si demain on ajoute une 4e arme (Lance), comment éviter de modifier la classe Heros ? »",
-      choices: [
-        "Ajouter un nouveau else if dans Heros.attaquer()",
-        "Créer class Lance implements Arme sans toucher à Heros",
-        "Dupliquer la classe Heros en HerosLance",
-      ],
-      correctIndex: 1,
-      explanation:
-        "Exact ! Comme Heros dépend uniquement de l'interface Arme, ajouter une nouvelle stratégie concrète ne demande aucune modification dans Heros.",
-    },
+    lines: [
+      {
+        num: 1,
+        text: "public class CombatService {",
+        hintIfClicked: "Déclaration de classe normale.",
+      },
+      {
+        num: 2,
+        text: "  private Epee armeEquipee; // ← Suspect ?",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Couplage fort à la classe concrète Epee",
+          badPatch: "private Object armeEquipee;",
+          goodPatch: "private Arme armeEquipee;",
+          fixedLine: "  private Arme armeEquipee; // ✅ Interface Strategy",
+          why: "En typant sur l'interface Arme, le héros peut équiper Épée, Arc ou Impulsion sans modifier CombatService.",
+        },
+      },
+      {
+        num: 3,
+        text: "  public void equiper(Arme a) {",
+        hintIfClicked: "La signature accepte déjà l'interface Arme, c'est bien !",
+      },
+      {
+        num: 4,
+        text: "    this.armeEquipee = a;",
+        hintIfClicked: "L'affectation sera valide dès que le champ ligne 2 est typé Arme.",
+      },
+      {
+        num: 5,
+        text: "  }",
+        hintIfClicked: "Simple accolade fermante.",
+      },
+      {
+        num: 6,
+        text: "  public int attaquer() {",
+        hintIfClicked: "Signature de méthode correcte.",
+      },
+      {
+        num: 7,
+        text: "    if (armeEquipee == null) return 0;",
+        hintIfClicked: "Bonne garde contre NullPointerException !",
+      },
+      {
+        num: 8,
+        text: "    return new Epee().frapper(); // toujours 10 dégâts !",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Instanciation en dur au lieu de déléguer",
+          badPatch: "return 55;",
+          goodPatch: "return armeEquipee.frapper();",
+          fixedLine: "    return armeEquipee.frapper(); // ✅ Délégation polymorphe",
+          why: "new Epee() ignorait l'arme choisie par le joueur ! On délègue directement à armeEquipee.frapper().",
+        },
+      },
+      {
+        num: 9,
+        text: "  }",
+        hintIfClicked: "Accolade fermante.",
+      },
+      {
+        num: 10,
+        text: "}",
+        hintIfClicked: "Fin du fichier.",
+      },
+    ],
   },
   {
     id: 1,
-    tag: "ARCHITECTURE",
-    title: "L'Architecture Hexagonale",
-    summary:
-      "Isoler le cœur métier (les règles de ton application) du monde extérieur (base SQL, API REST, fichiers, interface) grâce à des Ports (interfaces) et des Adaptateurs interchangeables.",
-    keyPoints: [
-      "Le Domaine ne contient que les règles métier pures (zéro import SQL ou HTTP).",
-      "Un Port sortant est une interface déclarée par le cœur (ex: ScoresPort).",
-      "Un Adaptateur (SqlScores, MemoireScores) implémente le port et s'injecte au démarrage.",
-    ],
-    code: `// Port sortant (dans le Domaine)
-interface ScoresPort {
-  int lireVictoires();
-}
-
-// Règle métier pure
-record ServiceBadge(ScoresPort scores) {
-  boolean aLeBadge() { return scores.lireVictoires() >= 3; }
-}
-
-// Adaptateur interchangeable pour les tests
-record MemoireScores(int nb) implements ScoresPort {
-  public int lireVictoires() { return nb; }
-}`,
+    tag: "HEXAGONALE",
+    title: "PR #104 · Panne SQL fait planter le Domaine",
+    filename: "ServiceBadge.java",
+    crashLog:
+      "❌ HTTP 500 ConnectionRefused: PostgreSQL unreachable inside Domain (impossible à tester hors-ligne !)",
+    successLog:
+      "✅ PASS 5/5 tests · Domaine découplé via ScoresPort — fonctionne même sans SQL !",
+    briefing:
+      "La base SQL de l'Académie est coupée, mais la règle métier des badges ne devrait jamais importer PostgreSQL. Repère les 2 violations hexagonales !",
     takeaway:
-      "Si PostgreSQL tombe ou change demain, tu remplaces l'adaptateur sans réécrire le métier.",
+      "Le cœur métier ne dépend que de ses Ports (interfaces). Les adaptateurs SQL/Mémoire restent à l'extérieur.",
     video: "assets/video/hexagone.mp4",
-    classQuestion: {
-      prompt:
-        "« Dans une architecture hexagonale, de quoi doit dépendre le service métier ServiceBadge ? »",
-      choices: [
-        "Directement du pilote PostgreSQL",
-        "De l'interface Port (ScoresPort)",
-        "Du contrôleur HTTP / bouton de l'interface",
-      ],
-      correctIndex: 1,
-      explanation:
-        "Parfait ! Le cœur définit ce dont il a besoin via un Port (interface). La base de données vient se brancher dessus depuis l'extérieur.",
-    },
+    lines: [
+      {
+        num: 1,
+        text: "import org.postgresql.Driver; // dans le domaine !",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Fuite d'infrastructure SQL dans le Domaine pur",
+          badPatch: "import com.mysql.cj.jdbc.Driver;",
+          goodPatch: "import devona.domain.port.ScoresPort;",
+          fixedLine: "import devona.domain.port.ScoresPort; // ✅ Port sortant",
+          why: "Le Domaine ne doit jamais importer un pilote de base de données : il ne connaît que son Port.",
+        },
+      },
+      {
+        num: 2,
+        text: "public class ServiceBadge {",
+        hintIfClicked: "Déclaration de classe propre.",
+      },
+      {
+        num: 3,
+        text: "  private final ScoresPort scores;",
+        hintIfClicked: "Parfait ! Le champ utilise bien le Port sortant.",
+      },
+      {
+        num: 4,
+        text: "  public ServiceBadge(ScoresPort scores) {",
+        hintIfClicked: "Injection par constructeur propre !",
+      },
+      {
+        num: 5,
+        text: "    this.scores = scores;",
+        hintIfClicked: "Affectation propre.",
+      },
+      {
+        num: 6,
+        text: "  }",
+        hintIfClicked: "Accolade fermante.",
+      },
+      {
+        num: 7,
+        text: "  public boolean aObtenuBadge() {",
+        hintIfClicked: "Règle métier claire.",
+      },
+      {
+        num: 8,
+        text: "    int v = PostgresSql.query(\"SELECT count FROM scores\");",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Requête SQL directe au lieu d'appeler le Port",
+          badPatch: "int v = 3;",
+          goodPatch: "int v = scores.lireVictoires();",
+          fixedLine: "    int v = scores.lireVictoires(); // ✅ Appel via le Port",
+          why: "En appelant scores.lireVictoires(), on peut brancher un adaptateur Mémoire ou Fichier quand SQL tombe.",
+        },
+      },
+      {
+        num: 9,
+        text: "    return v >= 3;",
+        hintIfClicked: "La règle métier pure (>= 3 victoires) est juste !",
+      },
+      {
+        num: 10,
+        text: "  }",
+        hintIfClicked: "Accolade fermante.",
+      },
+    ],
   },
   {
     id: 2,
-    tag: "QUALITÉ CODE",
-    title: "Les Principes SOLID (S · O · D)",
-    summary:
-      "Cinq règles d'or pour garder un code modulaire et facile à faire évoluer. Les 3 plus utiles au quotidien : Responsabilité Unique (S), Ouvert/Fermé (O) et Inversion de Dépendance (D).",
-    keyPoints: [
-      "S (Single Responsibility) : une classe = une seule raison de changer.",
-      "O (Open/Closed) : ouvert à l'extension (nouvelles classes), fermé à la modification.",
-      "D (Dependency Inversion) : dépendre d'abstractions (interfaces), pas de détails concrets.",
-    ],
-    code: `// ❌ Mauvais : Notification crée elle-même SmtpClient (couplage fort)
-// ✅ Bon (DIP) : on injecte l'abstraction CanalEnvoi
-interface CanalEnvoi {
-  void envoyer(String message);
-}
-
-class AlerteService {
-  private final CanalEnvoi canal;
-  AlerteService(CanalEnvoi canal) { this.canal = canal; }
-  void alerter(String msg) { canal.envoyer(msg); }
-}`,
+    tag: "SOLID · SÉCURITÉ",
+    title: "PR #109 · Fuite de token & couplage SMTP",
+    filename: "AlerteService.java",
+    crashLog:
+      "🚨 SECURITY ALERT: API secret leaked in stdout + AlerteTest impossible à mocker (SMTP hardcodé)",
+    successLog:
+      "✅ PASS 6/6 tests · Secrets protégés & CanalEnvoi injecté (SOLID - DIP) !",
+    briefing:
+      "Une PR urgente bloque la mise en prod : elle logue un secret en clair et instancie SmtpClient en dur. Trouve les 2 lignes critiques !",
     takeaway:
-      "Des petites classes focalisées + des interfaces injectées = zéro effet domino quand tu modifies ton code.",
-    classQuestion: {
-      prompt:
-        "« Une classe GestionUtilisateur calcule les factures, envoie les emails et écrit en SQL. Quel principe viole-t-elle d'abord ? »",
-      choices: [
-        "S — Responsabilité Unique (Single Responsibility)",
-        "Le polymorphisme d'héritage",
-        "La récursivité terminale",
-      ],
-      correctIndex: 0,
-      explanation:
-        "Bien vu ! Elle cumule 3 responsabilités différentes : il faut découper en services séparés (Facturation, Notification, UtilisateurRepository).",
-    },
+      "Ne jamais logger de secrets, et toujours injecter les dépendances externes (Dependency Inversion).",
+    lines: [
+      {
+        num: 1,
+        text: "public class AlerteService {",
+        hintIfClicked: "Classe OK.",
+      },
+      {
+        num: 2,
+        text: "  private final CanalEnvoi canal = new SmtpClient(\"prod.mail\");",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Violation DIP : SmtpClient instancié en dur",
+          badPatch: "private final SmtpClient canal = null;",
+          goodPatch: "private final CanalEnvoi canal; // injecté via constructeur",
+          fixedLine: "  private final CanalEnvoi canal; // ✅ Injecté (DIP)",
+          why: "Instancier new SmtpClient() empêche de tester sans envoyer de vrais emails ! On injecte l'interface.",
+        },
+      },
+      {
+        num: 3,
+        text: "  public AlerteService(CanalEnvoi canal) { this.canal = canal; }",
+        hintIfClicked: "Le constructeur est déjà prêt pour l'injection !",
+      },
+      {
+        num: 4,
+        text: "  public void alerter(String msg, String apiToken) {",
+        hintIfClicked: "Signature OK.",
+      },
+      {
+        num: 5,
+        text: "    logger.info(\"Envoi alerte avec token=\" + apiToken);",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Faille de sécurité : token secret écrit dans les logs",
+          badPatch: "System.out.println(apiToken);",
+          goodPatch: "logger.info(\"Envoi alerte sécurisée (token masqué)\");",
+          fixedLine: "    logger.info(\"Envoi alerte sécurisée (token masqué)\"); // ✅ Safe",
+          why: "Logger un token ou mot de passe expose immédiatement les accès en production !",
+        },
+      },
+      {
+        num: 6,
+        text: "    if (msg == null || msg.isBlank()) return;",
+        hintIfClicked: "Bonne validation d'entrée.",
+      },
+      {
+        num: 7,
+        text: "    canal.envoyer(msg);",
+        hintIfClicked: "Délégation propre vers l'interface CanalEnvoi.",
+      },
+      {
+        num: 8,
+        text: "  }",
+        hintIfClicked: "Fin de méthode.",
+      },
+    ],
   },
   {
     id: 3,
-    tag: "DESIGN PATTERN",
-    title: "Factory & Injection de Dépendances",
-    summary:
-      "Centraliser la création d'objets complexes dans une Factory et injecter les dépendances par le constructeur plutôt que de faire des 'new' partout dans la logique métier.",
-    keyPoints: [
-      "Évite de disperser la logique de construction (new Boss(), config, clés) dans tout le code.",
-      "L'Injection par constructeur rend les dépendances explicites et faciles à tester.",
-      "En Spring Boot / Angular, le conteneur IoC joue ce rôle automatiquement.",
-    ],
-    code: `class BossFactory {
-  static Boss creer(String type) {
-    return switch (type) {
-      case "HYDRE" -> new HydreBoss(240);
-      case "NEANT" -> new NeantBoss(320);
-      default -> throw new IllegalArgumentException(type);
-    };
-  }
-}`,
+    tag: "BUG MÉTIER · TDD",
+    title: "PR #114 · Coups critiques à 0 dégâts !",
+    filename: "DegatsCalculator.java",
+    crashLog:
+      "❌ FAIL CritTest.calculerCritique — Expected: 75, Actual: 0 (division entière & condition inversée)",
+    successLog:
+      "✅ PASS 5/5 tests · Calcul des critiques exact (75 dégâts) !",
+    briefing:
+      "Les joueurs se plaignent que leurs coups critiques infligent 0 dégâts ! Repère les 2 bugs vicieux dans ce calculateur.",
     takeaway:
-      "Sépare toujours 'construire l'objet' de 'utiliser l'objet'.",
-    classQuestion: {
-      prompt:
-        "« Pourquoi préfère-t-on injecter une dépendance par le constructeur plutôt que d'écrire new SqlRepo() dans la méthode ? »",
-      choices: [
-        "Parce que le mot-clé new est interdit en Java",
-        "Pour pouvoir facilement substituer l'implémentation (ex: un fake en test)",
-        "Pour rendre le fichier plus long",
-      ],
-      correctIndex: 1,
-      explanation:
-        "Exactement ! Injecter par le constructeur découple la classe et permet de passer un adaptateur en mémoire pendant les tests unitaires.",
-    },
+      "Attention à la division entière en Java (3 / 2 == 1, 1 / 2 == 0) et aux bornes strictes (> vs >=).",
+    lines: [
+      {
+        num: 1,
+        text: "public class DegatsCalculator {",
+        hintIfClicked: "Classe normale.",
+      },
+      {
+        num: 2,
+        text: "  public int calculer(int baseAtk, boolean faiblesse) {",
+        hintIfClicked: "Signature propre.",
+      },
+      {
+        num: 3,
+        text: "    if (baseAtk <= 0) return 0;",
+        hintIfClicked: "Bonne protection contre les valeurs négatives.",
+      },
+      {
+        num: 4,
+        text: "    if (!faiblesse) return baseAtk;",
+        hintIfClicked: "Si pas de faiblesse, dégâts normaux : OK.",
+      },
+      {
+        num: 5,
+        text: "    int bonus = (1 / 2) * baseAtk; // +50% attendu",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Piège Java : division entière (1 / 2) vaut 0 !",
+          badPatch: "int bonus = (baseAtk / 0);",
+          goodPatch: "int bonus = (int) Math.round(baseAtk * 0.5);",
+          fixedLine: "    int bonus = (int) Math.round(baseAtk * 0.5); // ✅ +50%",
+          why: "En Java, 1 / 2 entre deux int est tronqué à 0 ! Utiliser 0.5 (double) évite le zéro silencieux.",
+        },
+      },
+      {
+        num: 6,
+        text: "    int total = baseAtk + bonus;",
+        hintIfClicked: "L'addition est correcte une fois le bonus réparé.",
+      },
+      {
+        num: 7,
+        text: "    if (total > 999) total = 0; // plafond max 999",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Le plafond remet les dégâts à 0 au lieu de 999 !",
+          badPatch: "if (total > 999) total = -999;",
+          goodPatch: "if (total > 999) total = 999;",
+          fixedLine: "    if (total > 999) total = 999; // ✅ Cap correct",
+          why: "Clamper une valeur max doit la fixer au plafond (999), pas la réinitialiser à 0 !",
+        },
+      },
+      {
+        num: 8,
+        text: "    return total;",
+        hintIfClicked: "Retour propre.",
+      },
+      {
+        num: 9,
+        text: "  }",
+        hintIfClicked: "Fin de méthode.",
+      },
+    ],
   },
   {
     id: 4,
-    tag: "FIABILITÉ",
-    title: "Tests Unitaires & Cycle TDD",
-    summary:
-      "Vérifier automatiquement chaque règle métier en quelques millisecondes. En TDD (Test-Driven Development), on suit la boucle Rouge → Vert → Refactor.",
-    keyPoints: [
-      "1. ROUGE : écris un test qui décrit le comportement attendu (il échoue).",
-      "2. VERT : écris le code minimal pour faire passer le test.",
-      "3. REFACTOR : nettoie et améliore le code en gardant les tests au vert.",
-    ],
-    code: `@Test
-void degatsDoublesSurFaiblesse() {
-  // Arrange
-  Combat combat = new Combat(new Epee());
-  // Act
-  int degats = combat.frapper(Posture.AU_SOL);
-  // Assert
-  assertEquals(45, degats);
-}`,
+    tag: "FACTORY · NULL SAFETY",
+    title: "PR #121 · Crash NullPointerException dans le Donjon",
+    filename: "BossFactory.java",
+    crashLog:
+      "❌ NullPointerException at Donjon.start: boss is null for key 'NEANT'",
+    successLog:
+      "✅ PASS 4/4 tests · Factory sûre et comparaison de String corrigée !",
+    briefing:
+      "Le Donjon 2 crashe au chargement du Boss ! Deux bugs classiques Java se cachent dans cette Factory.",
     takeaway:
-      "Des bons tests unitaires (Arrange / Act / Assert) te donnent la liberté de refactorer sans peur de tout casser.",
-    classQuestion: {
-      prompt:
-        "« Dans la méthode TDD, que fait-on juste après avoir fait passer le test au VERT ? »",
-      choices: [
-        "On supprime le test pour gagner de la place",
-        "On passe en phase REFACTOR pour nettoyer le code en sécurité",
-        "On déploie directement sans relire",
-      ],
-      correctIndex: 1,
-      explanation:
-        "Bravo ! Le filet de sécurité des tests verts permet de refactorer sereinement avant d'attaquer la fonctionnalité suivante.",
-    },
+      "En Java, toujours comparer les Strings avec .equals() (jamais ==) et lever une exception claire au lieu de retourner null.",
+    lines: [
+      {
+        num: 1,
+        text: "public class BossFactory {",
+        hintIfClicked: "Classe OK.",
+      },
+      {
+        num: 2,
+        text: "  public static Boss creer(String nom) {",
+        hintIfClicked: "Signature Factory OK.",
+      },
+      {
+        num: 3,
+        text: "    if (nom == \"HYDRE\") return new HydreBoss(240);",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Comparaison de String par référence (==) au lieu de .equals()",
+          badPatch: "if (nom != \"HYDRE\") return new HydreBoss(240);",
+          goodPatch: "if (\"HYDRE\".equals(nom)) return new HydreBoss(240);",
+          fixedLine: "    if (\"HYDRE\".equals(nom)) return new HydreBoss(240); // ✅ Null-safe",
+          why: "== compare les adresses mémoire en Java ! \"HYDRE\".equals(nom) compare le texte ET évite un NPE si nom est null.",
+        },
+      },
+      {
+        num: 4,
+        text: "    if (\"NEANT\".equals(nom)) return new NeantBoss(320);",
+        hintIfClicked: "Celle-ci est bien écrite avec .equals() !",
+      },
+      {
+        num: 5,
+        text: "    return null; // silencieux si nom inconnu",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Retourner null propage des NullPointerException ailleurs",
+          badPatch: "return new HydreBoss(-1);",
+          goodPatch: "throw new IllegalArgumentException(\"Boss inconnu: \" + nom);",
+          fixedLine: "    throw new IllegalArgumentException(\"Boss inconnu: \" + nom); // ✅ Fail-fast",
+          why: "Fail-fast : une Factory doit signaler explicitement une entrée invalide plutôt que renvoyer null en silence.",
+        },
+      },
+      {
+        num: 6,
+        text: "  }",
+        hintIfClicked: "Fin de méthode.",
+      },
+    ],
   },
   {
     id: 5,
-    tag: "DESIGN PATTERN",
-    title: "Le Pattern Observer (Événements)",
-    summary:
-      "Permettre à plusieurs composants (HUD, audio, succès) de réagir automatiquement à un événement (ex: BossVaincu) sans que l'émetteur n'ait besoin de tous les connaître.",
-    keyPoints: [
-      "Le Sujet (émetteur) maintient une liste d'abonnés (Listeners / Observers).",
-      "Quand l'état change, il publie un événement : notify(event).",
-      "Base des événements DOM, RxJS, WebSockets et architectures événementielles.",
-    ],
-    code: `interface CombatListener {
-  void onVictoire(String boss);
-}
-
-class EventBus {
-  private final List<CombatListener> abonnes = new ArrayList<>();
-  void abonner(CombatListener l) { abonnes.add(l); }
-  void publierVictoire(String boss) {
-    abonnes.forEach(l -> l.onVictoire(boss));
-  }
-}`,
+    tag: "OBSERVER · CONCURRENCE",
+    title: "PR #128 · Crash ConcurrentModificationException",
+    filename: "EventBus.java",
+    crashLog:
+      "❌ ConcurrentModificationException at EventBus.publier() + fuite mémoire sur les anciens abonnés",
+    successLog:
+      "✅ PASS 5/5 tests · EventBus thread-safe et propre !",
+    briefing:
+      "Quand un abonné se désinscrit pendant un événement de victoire, tout le bus crashe. Trouve les 2 bugs !",
     takeaway:
-      "Observer découple l'émetteur de ses réactions : tu peux brancher le son, les stats ou les trophées séparément.",
-    classQuestion: {
-      prompt:
-        "« Quel est l'avantage principal du pattern Observer quand un boss est vaincu ? »",
-      choices: [
-        "Le moteur de combat n'a pas besoin de connaître l'audio, les trophées et le HUD",
-        "Il supprime le besoin d'avoir des variables",
-        "Il double automatiquement les FPS de la carte graphique",
-      ],
-      correctIndex: 0,
-      explanation:
-        "Impeccable ! Le moteur émet juste un événement ; chaque système abonné réagit de son côté sans couplage.",
-    },
+      "Toujours copier la liste (ou utiliser CopyOnWriteArrayList) avant de notifier, et prévoir la désinscription.",
+    lines: [
+      {
+        num: 1,
+        text: "public class EventBus {",
+        hintIfClicked: "Classe OK.",
+      },
+      {
+        num: 2,
+        text: "  private final List<Listener> abonnes = new ArrayList<>();",
+        hintIfClicked: "ArrayList est ok si on itère sur une copie lors de la publication.",
+      },
+      {
+        num: 3,
+        text: "  public void abonner(Listener l) { abonnes.add(l); }",
+        hintIfClicked: "Inscription simple et correcte.",
+      },
+      {
+        num: 4,
+        text: "  public void desabonner(Listener l) { /* TODO */ }",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Désinscription vide → fuite mémoire d'abonnés morts",
+          badPatch: "abonnes.clear();",
+          goodPatch: "abonnes.remove(l);",
+          fixedLine: "  public void desabonner(Listener l) { abonnes.remove(l); } // ✅ Clean",
+          why: "Sans abonnes.remove(l), les écrans fermés restent en mémoire et continuent de recevoir des événements !",
+        },
+      },
+      {
+        num: 5,
+        text: "  public void publier(String evt) {",
+        hintIfClicked: "Signature OK.",
+      },
+      {
+        num: 6,
+        text: "    for (Listener l : abonnes) l.onEvent(evt);",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Itération directe pendant une modification → Crash !",
+          badPatch: "for (int i = 0; i < 99; i++) abonnes.get(i).onEvent(evt);",
+          goodPatch: "for (Listener l : List.copyOf(abonnes)) l.onEvent(evt);",
+          fixedLine: "    for (Listener l : List.copyOf(abonnes)) l.onEvent(evt); // ✅ Safe",
+          why: "Si un listener appelle desabonner() dans onEvent(), itérer sur List.copyOf(abonnes) évite ConcurrentModificationException.",
+        },
+      },
+      {
+        num: 7,
+        text: "  }",
+        hintIfClicked: "Fin de méthode.",
+      },
+    ],
   },
 ];

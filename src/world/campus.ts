@@ -1126,9 +1126,9 @@ export class CampusWorld {
     }
   }
 
-  public setHero(hero: HeroConfig) {
+  public setHero(hero: HeroConfig, customModelUrl?: string) {
     this.group.remove(this.player.root);
-    this.player = createCharacterRig(hero.preset);
+    this.player = createCharacterRig(hero.preset, false, customModelUrl);
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);

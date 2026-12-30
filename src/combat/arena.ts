@@ -100,6 +100,7 @@ export class CombatArena {
     bonusAtk = 0,
     bonusMaxHp = 0,
     initialRupture = 35,
+    customModelUrl?: string,
   ) {
     this.heroConfig = heroConfig;
     this.chapter = chapter;
@@ -211,8 +212,8 @@ export class CombatArena {
       this.shards.push(shard);
     }
 
-    // Hero Rig
-    this.hero = createCharacterRig(heroConfig.preset);
+    // Hero Rig (Real VRM/GLB!)
+    this.hero = createCharacterRig(heroConfig.preset, false, customModelUrl);
     this.hero.root.position.copy(this.heroBasePos);
     this.hero.root.rotation.y = Math.atan2(
       this.bossBasePos.x - this.heroBasePos.x,
