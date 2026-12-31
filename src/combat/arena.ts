@@ -1229,13 +1229,21 @@ export class CombatArena {
       if (this.camTimer <= 0) this.camMode = "action";
     }
 
+    // Portrait-adaptive FOV & distance so vertical phones frame Hero + Boss + Shockwaves cleanly!
+    const portraitBoost = Math.max(0, 1 - camera.aspect);
+    const targetFov = 52 + portraitBoost * 16;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 8);
+      camera.updateProjectionMatrix();
+    }
+
     const camTargetPos = new THREE.Vector3(
       this.heroPos.x * 0.72,
-      5.6,
-      this.heroPos.z + 9.4,
+      5.6 + portraitBoost * 1.3,
+      this.heroPos.z + 9.4 + portraitBoost * 3.6,
     );
     const desiredLook = new THREE.Vector3(
-      this.heroPos.x * 0.3,
+      this.heroPos.x * 0.28,
       2.0 + targetElev * 0.25,
       this.bossBasePos.z * 0.65,
     );
@@ -1243,13 +1251,17 @@ export class CombatArena {
     if (this.camMode === "rupture") {
       const orbit = time * 4.2;
       camTargetPos.set(
-        Math.cos(orbit) * 9.5,
-        4.6,
-        this.bossBasePos.z + Math.sin(orbit) * 9.5,
+        Math.cos(orbit) * (9.5 + portraitBoost * 2.5),
+        4.6 + portraitBoost * 0.8,
+        this.bossBasePos.z + Math.sin(orbit) * (9.5 + portraitBoost * 2.5),
       );
       desiredLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 2, 0));
     } else if (this.camMode === "skill") {
-      camTargetPos.set(this.heroPos.x * 0.5 + 4.8, 3.8, this.heroPos.z + 5.8);
+      camTargetPos.set(
+        this.heroPos.x * 0.5 + 4.8,
+        3.8 + portraitBoost * 0.9,
+        this.heroPos.z + 5.8 + portraitBoost * 2.6,
+      );
       desiredLook.copy(this.bossRoot.position).add(new THREE.Vector3(0, 1.8, 0));
     }
 

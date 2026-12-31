@@ -1364,12 +1364,54 @@ export class CampusWorld {
     this.spawnBurstRing(this.playerPos.x, this.playerPos.z, 0x00f5d4);
   }
 
+  public recenterCamera() {
+    this.cameraYaw = this.playerYaw + Math.PI;
+    this.cameraPitch = 0.34;
+    this.onTrainingSfx?.("dash");
+  }
+
   public triggerPlazaStrike() {
-    if (!this.trainingActive) return;
+    if (!this.trainingActive || this.attackAnimTimer > 0.08) return;
     this.attackAnimTimer = 0.32;
-    this.comboStep++;
+    this.comboStep = (this.comboStep + 1) % 3;
+
+    // Soft console melee magnetism toward nearest target within 4.8m!
+    let snapX: number | null = null;
+    let snapZ: number | null = null;
+    if (this.trainingMode === "dummy" && this.dummyGroup) {
+      const d = Math.hypot(
+        this.dummyPos.x - this.playerPos.x,
+        this.dummyPos.z - this.playerPos.z,
+      );
+      if (d < 5.2 && d > 0.4) {
+        snapX = this.dummyPos.x;
+        snapZ = this.dummyPos.z;
+      }
+    } else if (this.trainingMode === "crystals") {
+      let best = 4.8;
+      for (const t of this.trainingTargets) {
+        const d = Math.hypot(t.x - this.playerPos.x, t.z - this.playerPos.z);
+        if (d < best && d > 0.2) {
+          best = d;
+          snapX = t.x;
+          snapZ = t.z;
+        }
+      }
+    }
+
+    if (snapX !== null && snapZ !== null) {
+      const dx = snapX - this.playerPos.x;
+      const dz = snapZ - this.playerPos.z;
+      const dist = Math.max(0.1, Math.hypot(dx, dz));
+      this.playerYaw = Math.atan2(dx, dz);
+      if (dist > 1.8) {
+        this.velX = (dx / dist) * 9.5;
+        this.velZ = (dz / dist) * 9.5;
+      }
+    }
+
     if (this.trainingMode === "crystals") {
-      this.checkTrainingTargetHits(3.7);
+      this.checkTrainingTargetHits(4.0);
     } else if (this.trainingMode === "dummy") {
       this.tryHitDummy(false);
     }
@@ -1987,20 +2029,43 @@ export class CampusWorld {
       }
     }
 
+    const portraitBoost = Math.max(0, 1 - camera.aspect);
+
     if (isTitleMode) {
       this.player.root.position.set(0, 0, 8.5);
-      this.player.root.rotation.y = -0.22 + Math.sin(time * 0.5) * 0.22;
+      this.player.root.rotation.y =
+        camera.aspect < 0.95
+          ? Math.sin(time * 0.5) * 0.22
+          : -0.22 + Math.sin(time * 0.5) * 0.22;
       this.player.auraRing.position.y = 0.03;
       this.player.updateAnim(dt, time, 0);
-      camera.position.set(
-        -1.2 + Math.sin(time * 0.35) * 0.2,
-        1.48 + Math.cos(time * 0.4) * 0.04,
-        11.15,
-      );
-      camera.lookAt(-0.72, 1.15, 8.5);
+
+      const titleFov = 52 + portraitBoost * 10;
+      if (Math.abs(camera.fov - titleFov) > 0.05) {
+        camera.fov = titleFov;
+        camera.updateProjectionMatrix();
+      }
+
+      if (camera.aspect < 0.95) {
+        // Portrait Phone: frame 3D VRoid Hero centered in the open showcase window above the bottom dock!
+        camera.position.set(
+          Math.sin(time * 0.35) * 0.16,
+          1.38 + Math.cos(time * 0.4) * 0.03,
+          11.75,
+        );
+        camera.lookAt(0, 0.9, 8.5);
+        this.heroLight.position.set(0.3, 2.2, 10.6);
+      } else {
+        camera.position.set(
+          -1.2 + Math.sin(time * 0.35) * 0.2,
+          1.48 + Math.cos(time * 0.4) * 0.04,
+          11.15,
+        );
+        camera.lookAt(-0.72, 1.15, 8.5);
+        this.heroLight.position.set(-0.6, 2.2, 10.6);
+      }
       this.heroLight.color.setHex(0xfff1e0);
       this.heroLight.intensity = 1.6;
-      this.heroLight.position.set(-0.6, 2.2, 10.6);
       return null;
     }
     this.heroLight.intensity = 1.5;
@@ -2039,6 +2104,11 @@ export class CampusWorld {
       const cos = Math.cos(this.cameraYaw);
       desiredVx = (nx * cos + nz * sin) * targetSpd;
       desiredVz = (-nx * sin + nz * cos) * targetSpd;
+
+      // Soft console follow-camera when turning horizontally on mobile joystick!
+      if (Math.abs(input.camTurn) < 0.01 && Math.abs(nx) > 0.25) {
+        this.cameraYaw -= nx * dt * 0.95;
+      }
     }
 
     const accel = this.dashTimer > 0 ? 28 : mag > 0.05 ? 11 : 13;
@@ -2103,15 +2173,17 @@ export class CampusWorld {
       this.playerPos.z,
     );
 
-    // Subtle dynamic FOV boost when sprinting/dashing (feels super fast & smooth!)
-    const targetFov =
-      this.dashTimer > 0 ? 60 : currentSpeed > 8.5 ? 56 : 52;
-    if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
+    // Subtle dynamic FOV boost + portrait-adaptive wide framing for vertical phones!
+    const baseFov =
+      (this.dashTimer > 0 ? 60 : currentSpeed > 8.5 ? 56 : 52) +
+      portraitBoost * 14;
+    if (Math.abs(camera.fov - baseFov) > 0.05) {
+      camera.fov += (baseFov - camera.fov) * Math.min(1, dt * 7);
       camera.updateProjectionMatrix();
     }
 
-    const camDist = this.currentZone === "plaza" ? 7.4 : 5.6;
+    const camDist =
+      (this.currentZone === "plaza" ? 7.4 : 5.6) + portraitBoost * 2.1;
     const desiredCamPos = new THREE.Vector3(
       this.playerPos.x +
         Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,

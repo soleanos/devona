@@ -4,12 +4,16 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>DEVONA 3D • JRPG Académie</title>
+    <meta
+      name="description"
+      content="DEVONA 3D — Action-JRPG 3D à l'Académie : planning Persona, cours interactifs Code Review et combats de Boss temps réel."
+    />
+    <title>DEVONA 3D • Action-JRPG Académie</title>
     <link rel="icon" href="assets/art/p0.webp" />
   </head>
-  <body>
+  <body data-mode="title">
     <canvas id="game-canvas"></canvas>
     <div id="transition-flash" aria-hidden="true"></div>
     <div id="floating-layer" aria-hidden="true"></div>
@@ -31,142 +35,193 @@
       </div>
     </div>
 
-    <!-- Top Global Controls -->
-    <div id="top-bar">
-      <div class="brand-chip">DEVONA <span>3D</span></div>
+    <!-- Unified Safe-Area Top Utility Bar -->
+    <header id="top-bar">
+      <div class="brand-chip" id="brand-chip">DEVONA <span>3D</span></div>
       <div class="top-actions">
-        <button id="btn-notebook" class="pill-btn hidden" type="button">
-          📚 COURS
+        <button
+          id="btn-map"
+          class="hud-nav-btn accent-nav hidden"
+          type="button"
+          aria-label="Ouvrir la carte des zones et du Donjon"
+        >
+          <span class="nav-ico" aria-hidden="true">🗺️</span>
+          <span class="nav-lbl">CARTE</span>
         </button>
-        <button id="btn-map" class="pill-btn accent-pill hidden" type="button">
-          🗺️ CARTE
+        <button
+          id="btn-notebook"
+          class="hud-nav-btn hidden"
+          type="button"
+          aria-label="Ouvrir les missions Code Review"
+        >
+          <span class="nav-ico" aria-hidden="true">📚</span>
+          <span class="nav-lbl">COURS</span>
         </button>
-        <button id="btn-sound" class="pill-btn" type="button">SON : ON</button>
-        <button id="btn-back-campus" class="pill-btn hidden" type="button">
-          ← QUITTER
+        <button
+          id="btn-sound"
+          class="hud-icon-btn"
+          type="button"
+          aria-label="Activer ou couper le son"
+          title="Son"
+        >
+          🔊
+        </button>
+        <button
+          id="btn-back-campus"
+          class="hud-nav-btn danger-nav hidden"
+          type="button"
+          aria-label="Quitter le Donjon et revenir au Campus"
+        >
+          <span class="nav-ico" aria-hidden="true">←</span>
+          <span class="nav-lbl">CAMPUS</span>
         </button>
       </div>
-    </div>
+    </header>
 
-    <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
+    <!-- TITLE SCREEN OVER LIVE 3D CHARACTER SHOWCASE -->
     <section id="title-screen" class="overlay-screen">
       <div class="title-panel">
-        <div class="title-kicker">JRPG 3D · PLANNING &amp; DONJONS</div>
-        <h1 class="title-logo">DEVONA</h1>
-        <p class="title-sub">
-          Vis ta vie à l'Académie (École, Place, Repaire), suis de vrais cours
-          de dev et infiltre les Donjons 3D !
-        </p>
-
-        <div class="hero-selector" id="hero-selector"></div>
-
-        <div class="title-cta-row">
-          <button id="btn-start-campus" class="cta-primary" type="button">
-            JOUER (CAMPUS &amp; CODE REVIEW) →
-          </button>
-          <button id="btn-start-boss" class="cta-secondary" type="button">
-            🔥 DONJON DIRECT
-          </button>
+        <div class="title-header-block">
+          <div class="title-kicker">ACTION-JRPG 3D · PLANNING &amp; DONJONS</div>
+          <h1 class="title-logo">DEVONA</h1>
+          <p class="title-sub">
+            Explore l'Académie en 3D, patche de vrais bugs en classe et affronte
+            les Boss de la Faille en temps réel.
+          </p>
         </div>
 
-        <div class="model-import-row">
-          <label class="import-vrm-btn" for="input-custom-model">
-            📂 IMPORTER TON PERSO .VRM / .GLB (VRoid / Mixamo)
-          </label>
-          <input
-            id="input-custom-model"
-            type="file"
-            accept=".vrm,.glb,.gltf"
-            class="hidden"
-          />
-          <span id="custom-model-status" class="import-hint"
-            >Modèles anime VRoid .vrm chargés par défaut</span
-          >
+        <div class="title-bottom-dock">
+          <div class="hero-selector" id="hero-selector" role="radiogroup" aria-label="Choix du héros"></div>
+
+          <div class="title-cta-row">
+            <button id="btn-start-campus" class="cta-primary" type="button">
+              ▶ JOUER L'AVENTURE
+            </button>
+            <button id="btn-start-boss" class="cta-secondary" type="button">
+              🔥 BOSS DIRECT
+            </button>
+          </div>
+
+          <div class="model-import-row">
+            <label class="import-vrm-btn" for="input-custom-model">
+              📂 Perso .VRM / .GLB
+            </label>
+            <input
+              id="input-custom-model"
+              type="file"
+              accept=".vrm,.glb,.gltf"
+              class="hidden"
+            />
+            <span id="custom-model-status" class="import-hint"
+              >Avatar VRoid 3D actif</span
+            >
+          </div>
         </div>
       </div>
     </section>
 
     <!-- EXPLORATION & PERSONA 5 PLANNING HUD -->
     <section id="campus-hud" class="hidden">
-      <!-- Persona 5 Royal Calendar Widget -->
-      <div class="calendar-card">
+      <!-- Compact Top-Left Persona 5 Calendar & Objective Tracker -->
+      <div class="calendar-card" id="calendar-card">
         <div class="cal-top">
           <div class="cal-date" id="cal-date">12 AVR · LUN</div>
           <div class="cal-slot" id="cal-slot">☀️ MATIN</div>
+          <span class="cal-deadline" id="cal-deadline">⏳ 5j</span>
         </div>
         <div class="cal-zone-row">
           <strong id="cal-zone">🏛️ PLACE CENTRALE</strong>
-          <span class="cal-deadline" id="cal-deadline">⏳ 5j avant Donjon</span>
+          <div class="cal-stats" id="cal-stats">
+            <span>⚔️+0</span>
+            <span>❤️+0</span>
+            <span>🐛0</span>
+          </div>
         </div>
-        <div class="cal-stats" id="cal-stats">
-          <span>⚔️ ATQ +0</span>
-          <span>❤️ PV +0</span>
-          <span>🐛 BUGS 0</span>
+        <div class="cal-objective" id="cal-objective">
+          🎯 Objectif : Cours à l'École (+15 ATQ) ou Cristal 3D
         </div>
       </div>
 
-      <!-- Right-side Mobile Action & Fast Map -->
-      <div class="campus-quick-bar">
+      <!-- ERGONOMIC RIGHT-THUMB RADIAL PAD (Touch / Mobile Campus & Training) -->
+      <div id="campus-action-pad" class="campus-radial-pad touch-only">
         <button
           id="btn-touch-jump"
-          class="touch-jump-btn touch-only"
+          class="radial-btn campus-jump-orb"
           type="button"
+          aria-label="Sauter"
         >
-          ⬆️ SAUTER
+          <span class="orb-ico" aria-hidden="true">⬆️</span>
+          <span class="orb-lbl">SAUT</span>
         </button>
+
         <button
           id="btn-touch-dash"
-          class="touch-dash-btn touch-only"
+          class="radial-btn campus-dash-orb"
           type="button"
+          aria-label="Dash rapide"
         >
-          💨 DASH
+          <span class="orb-ico" aria-hidden="true">💨</span>
+          <span class="orb-lbl">DASH</span>
         </button>
+
+        <!-- Primary Anchor Button: Contextual Interact / Camera Reset in Exploration -->
         <button
           id="btn-touch-interact"
-          class="touch-interact-btn hidden"
+          class="radial-btn campus-primary-orb idle-cam"
           type="button"
+          aria-label="Interagir ou recentrer la caméra"
         >
-          ⚡ INTERAGIR
+          <span class="orb-ico" id="touch-interact-ico" aria-hidden="true">🎥</span>
+          <span class="orb-lbl" id="touch-interact-lbl">CAMÉRA</span>
         </button>
-        <button id="btn-quick-map" class="quick-map-btn" type="button">
-          🗺️ ZONES / DONJON
+
+        <!-- Primary Anchor Button during 3D Plaza Training Drills -->
+        <button
+          id="btn-touch-strike"
+          class="radial-btn campus-strike-orb hidden"
+          type="button"
+          aria-label="Frapper la cible"
+        >
+          <span class="orb-ico" aria-hidden="true">⚔️</span>
+          <span class="orb-lbl">FRAPPER</span>
         </button>
       </div>
 
-      <!-- Desktop PC Controls Hint (replaces virtual joystick on PC!) -->
+      <!-- Desktop PC Controls Hint (Hidden on Touch Devices) -->
       <div class="pc-controls-hint">
         <span><b>ZQSD / Flèches</b> Bouger</span>
         <span><b>ESPACE</b> Sauter</span>
         <span><b>SHIFT</b> Dash</span>
         <span><b>CLIC / J</b> Frapper</span>
         <span><b>E</b> Interagir</span>
+        <span><b>M</b> Carte</span>
       </div>
 
       <!-- 3D Plaza Training Drill Picker Modal -->
-      <div id="training-picker" class="hidden">
+      <div id="training-picker" class="hidden" role="dialog" aria-modal="true" aria-labelledby="tr-picker-heading">
         <div class="map-card training-picker-card">
           <div class="map-header">
             <div>
               <div class="result-kicker">CRISTAL D'ENTRAÎNEMENT 3D</div>
-              <h2>CHOISIS TON EXERCICE</h2>
+              <h2 id="tr-picker-heading">CHOISIS TON EXERCICE</h2>
             </div>
-            <button id="btn-tr-picker-close" class="pill-btn" type="button">✕</button>
+            <button id="btn-tr-picker-close" class="modal-close-btn" type="button" aria-label="Fermer">✕</button>
           </div>
           <div class="drill-grid">
             <button class="drill-opt" data-drill="crystals" type="button">
               <span class="drill-tag cyan">VITESSE &amp; SAUT</span>
               <strong>⚡ COURSE AUX CRISTAUX</strong>
-              <small>Brise les cristaux cyan (+1), or (+2) et saute pour attraper les cristaux verts aériens (+3) tout en sautant par-dessus les ondes rouges !</small>
+              <small>Brise les cristaux cyan (+1), or (+2) et saute attraper les cristaux verts aériens (+3) en évitant les ondes !</small>
             </button>
             <button class="drill-opt" data-drill="waves" type="button">
               <span class="drill-tag crimson">RÉFLEXES PURS</span>
               <strong>🦘 SURVIE ONDES &amp; MÉTÉORES</strong>
-              <small>Enchaîne les sauts (ESPACE) au-dessus des simples et doubles ondes laser tout en fuyant les zones météores rouges !</small>
+              <small>Saute au-dessus des simples et doubles ondes laser tout en esquivant les cercles météores au sol !</small>
             </button>
             <button class="drill-opt" data-drill="dummy" type="button">
               <span class="drill-tag gold">COMBO TECHNIQUE</span>
               <strong>🎯 DÉFI MANNEQUIN 3D</strong>
-              <small>Le Mannequin change d'aura : Cyan = Frappe au sol · Or = Saute + Frappe en l'air · Magenta = Dash à travers !</small>
+              <small>Suis l'aura du Mannequin : Cyan = Frappe au sol · Or = Saut + Frappe · Magenta = Dash à travers !</small>
             </button>
           </div>
         </div>
@@ -174,7 +229,10 @@
 
       <!-- 3D Plaza Training Challenge Live HUD -->
       <div id="training-hud" class="hidden">
-        <div class="tr-mode-badge" id="tr-mode-badge">⚡ COURSE AUX CRISTAUX</div>
+        <div class="tr-top-row">
+          <div class="tr-mode-badge" id="tr-mode-badge">⚡ COURSE AUX CRISTAUX</div>
+          <button id="btn-tr-stop" class="tr-stop-btn" type="button" aria-label="Arrêter l'exercice">✕ STOP</button>
+        </div>
         <div class="training-bar">
           <div class="tr-stat">
             <small>CHRONO</small>
@@ -194,12 +252,12 @@
           </div>
         </div>
         <div class="training-event" id="tr-event">
-          ⚡ Saute (ESPACE) par-dessus les ondes rouges !
+          ⚡ Saute par-dessus les ondes rouges !
         </div>
       </div>
 
       <!-- 3D Training Challenge Rank Result Modal -->
-      <div id="training-result" class="hidden">
+      <div id="training-result" class="hidden" role="dialog" aria-modal="true">
         <div class="result-card">
           <div class="result-kicker">ENTRAÎNEMENT 3D TERMINÉ</div>
           <h2 id="tr-res-title">RANG S !</h2>
@@ -215,6 +273,7 @@
         </div>
       </div>
 
+      <!-- 3D World Projected Contextual Prompt -->
       <button id="interact-prompt" class="hidden" type="button">
         <span class="prompt-key">E</span>
         <div class="prompt-copy">
@@ -233,8 +292,8 @@
         <button id="dlg-close" class="cta-mini" type="button">OK</button>
       </div>
 
-      <!-- Interactive Code Review / Bug Hunt IDE Modal (Zéro QCM !) -->
-      <div id="lesson-modal" class="hidden">
+      <!-- Interactive Code Review / Bug Hunt IDE Modal -->
+      <div id="lesson-modal" class="hidden" role="dialog" aria-modal="true">
         <div class="lesson-card review-ide-card">
           <div class="lesson-header">
             <img src="assets/art/p3.webp" alt="Prof. Strategia" />
@@ -242,12 +301,12 @@
               <div class="lesson-tag-row">
                 <span class="lesson-badge" id="lesson-tag">PATTERN STRATEGY</span>
                 <span class="lesson-step-label" id="review-bug-counter"
-                  >🐛 BUGS PATCHÉS : 0 / 2</span
+                  >🐛 BUGS : 0 / 2</span
                 >
               </div>
               <h2 id="lesson-title">PR #101 · Arme Impulsion ignorée</h2>
             </div>
-            <button id="btn-lesson-close" class="pill-btn" type="button">✕</button>
+            <button id="btn-lesson-close" class="modal-close-btn" type="button" aria-label="Fermer le cours">✕</button>
           </div>
 
           <div id="review-terminal" class="crash-terminal">
@@ -261,9 +320,9 @@
               <span class="ide-file-tab" id="review-filename"
                 >CombatService.java</span
               >
-              <span class="ide-tip">👆 Clique sur les lignes buggées</span>
+              <span class="ide-tip">👆 Touche une ligne suspecte</span>
             </div>
-            <div id="review-code-lines" class="ide-lines"></div>
+            <div id="review-code-lines" class="ide-lines" role="region" aria-label="Code source à inspecter" tabindex="0"></div>
           </div>
 
           <div id="review-feedback-bar" class="review-hint-bar hidden"></div>
@@ -284,7 +343,7 @@
             <strong>✅ SERVEUR RÉPARÉ ! (+15 ATQ &amp; SAVOIR +1)</strong>
             <p id="lesson-takeaway"></p>
             <button id="btn-lesson-finish" class="cta-primary" type="button">
-              MERGER LA PR &amp; VALIDER LE COURS →
+              MERGER LA PR &amp; VALIDER →
             </button>
           </div>
 
@@ -297,64 +356,100 @@
       </div>
 
       <!-- Revision Notebook Modal (📚 COURS) -->
-      <div id="notebook-modal" class="hidden">
+      <div id="notebook-modal" class="hidden" role="dialog" aria-modal="true">
         <div class="lesson-card">
           <div class="map-header">
             <div>
               <div class="result-kicker">MISSIONS CODE REVIEW · DEVONA</div>
               <h2>TOUS LES INCIDENTS DEV</h2>
             </div>
-            <button id="btn-notebook-close" class="pill-btn" type="button">✕</button>
+            <button id="btn-notebook-close" class="modal-close-btn" type="button" aria-label="Fermer">✕</button>
           </div>
           <div id="notebook-list" class="notebook-list"></div>
         </div>
       </div>
 
       <!-- Persona 5 Fast-Travel Map Modal -->
-      <div id="map-modal" class="hidden">
+      <div id="map-modal" class="hidden" role="dialog" aria-modal="true">
         <div class="map-card">
           <div class="map-header">
             <div>
-              <div class="result-kicker">CARTE DE L'ACADÉMIE</div>
+              <div class="result-kicker">NAVIGATION RAPIDE</div>
               <h2>OÙ ALLER ?</h2>
             </div>
-            <button id="btn-map-close" class="pill-btn" type="button">✕</button>
+            <button id="btn-map-close" class="modal-close-btn" type="button" aria-label="Fermer la carte">✕</button>
           </div>
           <div class="map-grid">
             <button class="map-loc" data-zone="plaza" type="button">
+              <span class="loc-tag cyan">ACTION 3D</span>
               <strong>🏛️ PLACE CENTRALE</strong>
-              <small>Défi d'Entraînement 3D chrono (Rang S/A/B)</small>
+              <small>Cristal d'Entraînement (3 Défis · +ATQ &amp; PV)</small>
             </button>
             <button class="map-loc" data-zone="school" type="button">
-              <strong>🏫 L'ÉCOLE (CODE REVIEW)</strong>
-              <small>Chasse aux bugs réelle · +15 ATQ</small>
+              <span class="loc-tag sky">CODE REVIEW</span>
+              <strong>🏫 L'ÉCOLE</strong>
+              <small>Chasse aux bugs avec Strategia (+15 ATQ)</small>
             </button>
             <button class="map-loc" data-zone="hideout" type="button">
+              <span class="loc-tag gold">SOCIAL</span>
               <strong>☕ REPAIRE CAFÉ</strong>
-              <small>Terrasse avec Nox · Lien +1 &amp; +20 PV</small>
+              <small>Terrasse avec Nox (+20 PV &amp; +20% Ultime)</small>
             </button>
             <button class="map-loc map-dungeon" id="map-go-dungeon" type="button">
-              <strong>🔥 LANCER LE DONJON</strong>
-              <small id="map-dungeon-sub">Infiltrer le Palais de l'Hydre !</small>
+              <span class="loc-tag crimson">BOSS 3D</span>
+              <strong>🔥 INFILTRER LE DONJON</strong>
+              <small id="map-dungeon-sub">Affronter l'Hydre Polymorphe !</small>
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SHARED VIRTUAL JOYSTICK (Touch devices ONLY — hidden on PC!) -->
-    <div id="touch-joystick-zone" class="hidden touch-only" aria-label="Joystick virtuel">
+    <!-- DYNAMIC FLOATING LEFT-THUMB JOYSTICK ZONE (Touch devices ONLY) -->
+    <div id="touch-joystick-zone" class="hidden touch-only" aria-label="Zone de déplacement tactile">
       <div id="joystick-base">
         <div id="joystick-knob"></div>
       </div>
-      <div class="joystick-hint">BOUGER</div>
     </div>
 
-    <!-- ACTION-JRPG 3D COMBAT HUD (FF7 REMAKE / P5 STRIKERS STYLE) -->
+    <!-- ACTION-JRPG 3D COMBAT HUD (RADIAL CONSOLE/MOBILE ERGONOMICS) -->
     <section id="combat-hud" class="hidden">
+      <!-- Always-Visible Hero Vitality Strip (Top-Left on Mobile & Desktop!) -->
+      <div class="hero-card combat-hero-card">
+        <img id="hud-hero-portrait" src="assets/art/p0.webp" alt="" />
+        <div class="hero-stats">
+          <div class="hero-name-row">
+            <strong id="hud-hero-name">KAÏ</strong>
+            <span id="hud-combo-badge" class="combo-badge hidden">x2</span>
+          </div>
+          <div class="stat-line">
+            <small>PV</small>
+            <div class="bar-track hero-hp-track">
+              <div class="bar-fill hp-fill" id="hero-hp-fill"></div>
+              <span class="bar-label" id="hero-hp-text">120 / 120</span>
+            </div>
+          </div>
+          <div class="hero-subbars">
+            <div class="mini-gauge">
+              <small>ATB</small>
+              <div class="bar-track small-track">
+                <div class="bar-fill atb-fill" id="hero-atb-fill"></div>
+              </div>
+            </div>
+            <div class="mini-gauge">
+              <small>ULT</small>
+              <div class="bar-track small-track">
+                <div class="bar-fill rupt-fill" id="hero-rupt-fill"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Centered Boss Status Banner -->
       <div class="boss-hud">
         <div class="boss-header">
-          <div>
+          <div class="boss-title-wrap">
             <span class="boss-tag">BOSS</span>
             <h2 id="boss-name">HYDRE POLYMORPHE</h2>
           </div>
@@ -369,106 +464,138 @@
           <div class="bar-track small-track">
             <div class="bar-fill stagger-fill" id="boss-stagger-fill"></div>
           </div>
-          <small id="boss-cue-text">Utilise 🗡️ ÉPÉE !</small>
+          <small id="boss-cue-text" class="boss-weak-cue">Utilise 🗡️ ÉPÉE !</small>
         </div>
       </div>
 
+      <!-- Dynamic 1-Line Combat Callout Toast -->
       <div class="combat-ticker" id="combat-status-text">
-        ⚔️ FRAPPE (Clic/J) pour charger l'ATB · ⬆️ SAUTE (Espace) ou 💨 ESQUIVE (Shift) les ondes rouges !
+        ⚔️ Frappe pour charger l'ATB · Saute ou Esquive les ondes rouges !
       </div>
 
       <div class="pc-controls-hint">
-        <span><b>ZQSD / Flèches</b> Bouger</span>
-        <span><b>ESPACE</b> Sauter</span>
+        <span><b>ZQSD</b> Bouger</span>
+        <span><b>ESPACE</b> Saut</span>
         <span><b>SHIFT</b> Esquive</span>
-        <span><b>CLIC / J</b> Frapper</span>
+        <span><b>CLIC / J</b> Combo</span>
         <span><b>1·2·3</b> ATB</span>
-        <span><b>G</b> Parer</span>
+        <span><b>G</b> Garde</span>
         <span><b>R</b> Ultime</span>
       </div>
 
-      <!-- Real-Time Action Buttons + ATB Skills Deck (Bottom Right for Right Thumb!) -->
-      <div class="action-combat-pad">
-        <div class="action-main-row">
-          <button class="act-strike-btn" id="cmd-strike" type="button">
-            ⚔️ FRAPPER
-            <small>Combo · +ATB</small>
-          </button>
-          <button class="act-jump-btn" id="cmd-jump" type="button">
-            ⬆️ SAUT
-            <small>Espace · Onde</small>
-          </button>
-          <button class="act-dodge-btn" id="cmd-dodge" type="button">
-            💨 ESQUIVE
-            <small>Shift · Contre</small>
-          </button>
-        </div>
-        <div class="atb-skill-row">
-          <button class="cmd-btn compact-cmd" data-move="0" id="cmd-0" type="button">
-            <strong id="cmd-name-0">🗡️ ÉPÉE</strong>
-            <small id="cmd-tag-0">Au sol</small>
-            <span class="weak-badge hidden" id="weak-0">FAIBLE!</span>
-          </button>
-          <button class="cmd-btn compact-cmd" data-move="1" id="cmd-1" type="button">
-            <strong id="cmd-name-1">🏹 ARC</strong>
-            <small id="cmd-tag-1">En vol</small>
-            <span class="weak-badge hidden" id="weak-1">FAIBLE!</span>
-          </button>
-          <button class="cmd-btn compact-cmd" data-move="2" id="cmd-2" type="button">
-            <strong id="cmd-name-2">💥 CHOC</strong>
-            <small id="cmd-tag-2">Bouclier</small>
-            <span class="weak-badge hidden" id="weak-2">FAIBLE!</span>
-          </button>
-        </div>
-        <div class="cmd-row-secondary">
-          <button class="cmd-guard" id="cmd-guard" type="button">
-            🛡️ PARER
-          </button>
-          <button class="cmd-rupture" id="cmd-rupture" type="button" disabled>
-            🔥 ULTIME
-          </button>
-        </div>
-      </div>
+      <!-- ERGONOMIC DUAL-ARC RADIAL ACTION WHEEL (Bottom-Right Thumb Zone!) -->
+      <div class="combat-radial-wheel" id="combat-action-wheel">
+        <!-- Outer Arc: 3 ATB Posture-Break Skills + Ultimate Burst Orb -->
+        <button
+          class="wheel-orb skill-orb orb-atb-0"
+          data-move="0"
+          id="cmd-0"
+          type="button"
+          aria-label="Compétence Épée (contre Boss au sol)"
+        >
+          <span class="key-cap">1</span>
+          <span class="orb-ico" id="cmd-ico-0" aria-hidden="true">🗡️</span>
+          <strong class="orb-name" id="cmd-name-0">ÉPÉE</strong>
+          <small class="sr-only" id="cmd-tag-0">Au sol</small>
+          <span class="weak-crown hidden" id="weak-0">FAIBLE</span>
+        </button>
 
-      <!-- Compact Hero Status Card (Top Left during Combat) -->
-      <div class="hero-card combat-hero-card">
-        <img id="hud-hero-portrait" src="assets/art/p0.webp" alt="" />
-        <div class="hero-stats">
-          <div class="hero-name-row">
-            <strong id="hud-hero-name">KAÏ</strong>
-            <span id="hud-combo-badge" class="combo-badge hidden">x2</span>
-          </div>
-          <div class="stat-line">
-            <small>PV</small>
-            <div class="bar-track">
-              <div class="bar-fill hp-fill" id="hero-hp-fill"></div>
-              <span class="bar-label" id="hero-hp-text">120 / 120</span>
-            </div>
-          </div>
-          <div class="stat-line">
-            <small>ATB</small>
-            <div class="bar-track small-track">
-              <div class="bar-fill atb-fill" id="hero-atb-fill"></div>
-            </div>
-          </div>
-          <div class="stat-line">
-            <small>ULT</small>
-            <div class="bar-track small-track">
-              <div class="bar-fill rupt-fill" id="hero-rupt-fill"></div>
-            </div>
-          </div>
-        </div>
+        <button
+          class="wheel-orb skill-orb orb-atb-1"
+          data-move="1"
+          id="cmd-1"
+          type="button"
+          aria-label="Compétence Arc (contre Boss en vol)"
+        >
+          <span class="key-cap">2</span>
+          <span class="orb-ico" id="cmd-ico-1" aria-hidden="true">🏹</span>
+          <strong class="orb-name" id="cmd-name-1">ARC</strong>
+          <small class="sr-only" id="cmd-tag-1">En vol</small>
+          <span class="weak-crown hidden" id="weak-1">FAIBLE</span>
+        </button>
+
+        <button
+          class="wheel-orb skill-orb orb-atb-2"
+          data-move="2"
+          id="cmd-2"
+          type="button"
+          aria-label="Compétence Choc (contre Bouclier)"
+        >
+          <span class="key-cap">3</span>
+          <span class="orb-ico" id="cmd-ico-2" aria-hidden="true">💥</span>
+          <strong class="orb-name" id="cmd-name-2">CHOC</strong>
+          <small class="sr-only" id="cmd-tag-2">Bouclier</small>
+          <span class="weak-crown hidden" id="weak-2">FAIBLE</span>
+        </button>
+
+        <button
+          class="wheel-orb ult-orb"
+          id="cmd-rupture"
+          type="button"
+          disabled
+          aria-label="Attaque Ultime"
+        >
+          <span class="key-cap">R</span>
+          <span class="orb-ico" aria-hidden="true">🔥</span>
+          <strong class="orb-name" id="ult-pct-label">ULT</strong>
+        </button>
+
+        <!-- Inner Reflex Arc: Dodge, Guard, Jump -->
+        <button
+          class="wheel-orb reflex-orb orb-dodge"
+          id="cmd-dodge"
+          type="button"
+          aria-label="Esquive rapide"
+        >
+          <span class="key-cap">⇧</span>
+          <span class="orb-ico" aria-hidden="true">💨</span>
+          <span class="orb-sub">ESQUIVE</span>
+        </button>
+
+        <button
+          class="wheel-orb reflex-orb orb-guard"
+          id="cmd-guard"
+          type="button"
+          aria-label="Parer"
+        >
+          <span class="key-cap">G</span>
+          <span class="orb-ico" aria-hidden="true">🛡️</span>
+          <span class="orb-sub">GARDE</span>
+        </button>
+
+        <button
+          class="wheel-orb reflex-orb orb-jump"
+          id="cmd-jump"
+          type="button"
+          aria-label="Sauter par-dessus l'onde"
+        >
+          <span class="key-cap">␣</span>
+          <span class="orb-ico" aria-hidden="true">⬆️</span>
+          <span class="orb-sub">SAUT</span>
+        </button>
+
+        <!-- Primary Thumb Anchor: Melee Combo Strike (Tap or Hold!) -->
+        <button
+          class="wheel-orb primary-strike-orb"
+          id="cmd-strike"
+          type="button"
+          aria-label="Attaque combo (maintenir pour enchaîner)"
+        >
+          <span class="key-cap">CLIC</span>
+          <span class="orb-ico" aria-hidden="true">⚔️</span>
+          <strong class="orb-name">FRAPPER</strong>
+        </button>
       </div>
 
       <!-- Victory / Defeat Result Modal -->
-      <div id="combat-result" class="hidden">
+      <div id="combat-result" class="hidden" role="dialog" aria-modal="true">
         <div class="result-card">
           <div class="result-kicker" id="result-kicker">PALAIS SÉCURISÉ</div>
           <h2 id="result-title">VICTOIRE !</h2>
           <p id="result-desc"></p>
           <div class="result-actions">
             <button id="btn-result-campus" class="cta-primary" type="button">
-              RETOUR AU PLANNING (CAMPUS) →
+              RETOUR AU CAMPUS →
             </button>
             <button id="btn-result-next" class="cta-secondary" type="button">
               DONJON SUIVANT 🔥
