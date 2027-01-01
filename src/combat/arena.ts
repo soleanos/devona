@@ -218,7 +218,7 @@ export class CombatArena {
     this.bossHp = this.bossMaxHp;
     this.rupture = Math.min(100, initialRupture);
     this.bossForm = 0;
-    this.statusText = `⚔️ FRAPPE pour charger l'ATB · 🤝 SOUTIEN prêt · 💨 ESQUIVE les zones rouges !`;
+    this.statusText = `⚔️ Frappe pour charger · Esquive le rouge !`;
 
     // Dramatic Rift Lighting
     const hemi = new THREE.HemisphereLight(0xa5b4fc, 0x2e1065, 1.15);
@@ -1043,7 +1043,7 @@ export class CombatArena {
         y: 0.3,
       });
       this.shiftBossForm();
-      this.statusText = `💥 FAIBLESSE BRISÉE ! Maintenant : ${this.chapter.forms[this.bossForm].shortCue}`;
+      this.statusText = `💥 FAIBLESSE ! Prochain : ${this.chapter.forms[this.bossForm].shortCue}`;
     } else {
       this.shakeIntensity = 0.12;
       this.onFloatingPop?.({
@@ -1053,7 +1053,7 @@ export class CombatArena {
         x: 0.55,
         y: 0.34,
       });
-      this.statusText = `Résisté ! Observe la posture 3D du Boss : ${this.chapter.forms[this.bossForm].shortCue}`;
+      this.statusText = `❌ Résisté ! ${this.chapter.forms[this.bossForm].shortCue}`;
     }
 
     this.checkBossStaggerAndVictory();
@@ -1094,7 +1094,7 @@ export class CombatArena {
       x: 0.52,
       y: 0.26,
     });
-    this.statusText = "🔥 BOSS EN CHOC ! Déclenche l'ASSAUT GÉNÉRAL !";
+    this.statusText = "🔥 BOSS ÉTOURDI ! Lance l'ASSAUT !";
     this.checkBossStaggerAndVictory();
   }
 
@@ -1195,8 +1195,7 @@ export class CombatArena {
         resolved: false,
       });
     }
-    this.statusText =
-      "🌌 PLUIE DE MÉTÉORES SINGULARITÉ ! Esquive les cercles violets (SHIFT / 💨) !";
+    this.statusText = "🌌 MÉTÉORES ! Sors des cercles violets !";
   }
 
   private spawnBossHazard() {
@@ -1252,8 +1251,7 @@ export class CombatArena {
         angle: startAngle,
         hitCd: 0,
       });
-      this.statusText =
-        "⚡ LASER ROTATIF CYBER ! Saute par-dessus (ESPACE / ⬆️) ou Esquive (SHIFT / 💨) !";
+      this.statusText = "⚡ LASER ! Saute (⬆️) ou Esquive (💨) !";
       return;
     }
 
@@ -1286,7 +1284,7 @@ export class CombatArena {
         duration: 2.2,
         resolved: false,
       });
-      this.statusText = "⚠️ ONDE DE CHOC ! Saute par-dessus (ESPACE / ⬆️) ou Esquive (SHIFT / 💨) !";
+      this.statusText = "🦘 ONDE ! Saute par-dessus (⬆️) !";
     } else {
       // 2 Telegraphed Crimson Meteor Circles (one under hero, one flanking)
       const spots: [number, number][] = [
@@ -1342,7 +1340,7 @@ export class CombatArena {
           resolved: false,
         });
       });
-      this.statusText = "⚠️ ZONE ROUGE ! Sors du cercle ou fais une ESQUIVE PARFAITE !";
+      this.statusText = "💨 ZONE ROUGE ! Esquive le cercle !";
     }
   }
 
@@ -1370,7 +1368,7 @@ export class CombatArena {
         x: 0.34,
         y: 0.44,
       });
-      this.statusText = "⚡ ESQUIVE PARFAITE ! Ralenti + ATB, Style & Ultime chargés !";
+      this.statusText = "⚡ ESQUIVE PARFAITE ! +Énergie & Style !";
       return;
     }
 
@@ -1404,7 +1402,7 @@ export class CombatArena {
         x: 0.34,
         y: 0.48,
       });
-      this.statusText = "💥 Touché ! Esquive (SHIFT / 💨) ou Saute (ESPACE / ⬆️) !";
+      this.statusText = "💥 Touché ! Esquive (💨) ou Saute (⬆️) !";
     }
 
     this.hp = Math.max(0, this.hp - dmg);

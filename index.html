@@ -55,10 +55,20 @@
           id="btn-notebook"
           class="hud-nav-btn hidden"
           type="button"
-          aria-label="Ouvrir le Carnet (Cours, Boutique, Liens et Succès)"
+          aria-label="Ouvrir le Carnet (Cours, Build, Forge, Quêtes, Liens et Succès)"
         >
           <span class="nav-ico" aria-hidden="true">📖</span>
           <span class="nav-lbl">CARNET</span>
+          <span id="notebook-badge" class="nav-dot hidden" aria-hidden="true"></span>
+        </button>
+        <button
+          id="btn-help"
+          class="hud-icon-btn"
+          type="button"
+          aria-label="Guide rapide : comment jouer"
+          title="Comment jouer (?)"
+        >
+          ?
         </button>
         <button
           id="btn-sound"
@@ -85,11 +95,10 @@
     <section id="title-screen" class="overlay-screen">
       <div class="title-panel">
         <div class="title-header-block">
-          <div class="title-kicker">ACTION-JRPG 3D · PLANNING &amp; DONJONS</div>
+          <div class="title-kicker">ACTION-JRPG 3D · ACADÉMIE DEV</div>
           <h1 class="title-logo">DEVONA</h1>
           <p class="title-sub">
-            Explore l'Académie en 3D, patche de vrais bugs en classe, forge des liens
-            façon Persona et affronte les Boss en temps réel.
+            Explore le Campus 3D, monte en niveau en codant et affronte les Boss en temps réel.
           </p>
         </div>
 
@@ -390,8 +399,8 @@
           </div>
           <div class="carnet-tabs" role="tablist" aria-label="Sections du carnet">
             <button class="carnet-tab active" data-tab="courses" role="tab" aria-selected="true" type="button">📚 Cours</button>
-            <button class="carnet-tab" data-tab="talents" role="tab" aria-selected="false" type="button">⚡ Build</button>
-            <button class="carnet-tab" data-tab="quests" role="tab" aria-selected="false" type="button">📋 Quêtes</button>
+            <button class="carnet-tab" data-tab="talents" role="tab" aria-selected="false" type="button">⚡ Build <span id="tab-badge-build" class="tab-dot hidden" aria-hidden="true"></span></button>
+            <button class="carnet-tab" data-tab="quests" role="tab" aria-selected="false" type="button">📋 Quêtes <span id="tab-badge-quests" class="tab-dot hidden" aria-hidden="true"></span></button>
             <button class="carnet-tab" data-tab="shop" role="tab" aria-selected="false" type="button">⚔️ Forge</button>
             <button class="carnet-tab" data-tab="confidants" role="tab" aria-selected="false" type="button">🤝 Liens</button>
             <button class="carnet-tab" data-tab="trophies" role="tab" aria-selected="false" type="button">🏆 Succès</button>
@@ -400,21 +409,22 @@
             <div id="dev-rank-card" class="dev-rank-card"></div>
             <div class="course-quick-banners">
               <button id="btn-open-sandbox-from-carnet" class="sandbox-banner-btn" type="button">
-                <span>💻 <strong>MINI-IDE SANDBOX JS</strong> — 12 défis Algo, SQL, Regex &amp; Stack (+XP &amp; ¥)</span>
+                <span>💻 <strong>Sandbox JS</strong> · Écris du vrai code (+ATQ &amp; XP)</span>
                 <span class="chrono-best-tag" id="carnet-sandbox-count">0 / 12 défis</span>
               </button>
               <button id="btn-open-debugrush-from-carnet" class="debugrush-banner-btn" type="button">
-                <span>🐛 <strong>DEBUG RUSH (60s)</strong> — Patche de vrais bugs sous pression avec Combo x5 !</span>
+                <span>🐛 <strong>Debug Rush (60s)</strong> · Corrige des bugs en série</span>
                 <span class="chrono-best-tag" id="carnet-debugrush-best">Record : 0 pts</span>
               </button>
               <button id="btn-open-chrono-from-carnet" class="chrono-banner-btn" type="button">
-                <span>⏱️ <strong>DÉFI CHRONO DEV (60s)</strong> — Quiz express dev · +ATQ &amp; Crédits ¥</span>
+                <span>⏱️ <strong>Quiz Chrono (60s)</strong> · Questions dev rapides</span>
                 <span class="chrono-best-tag" id="carnet-chrono-best">Record : 0 pts</span>
               </button>
             </div>
             <div id="notebook-list" class="notebook-list"></div>
           </div>
           <div id="carnet-pane-talents" class="carnet-pane hidden">
+            <div id="build-stats-strip" class="build-stats-strip"></div>
             <div class="build-subtabs" role="tablist" aria-label="Sous-sections Build">
               <button class="build-subtab active" data-subtab="tree" type="button">⚡ Talents</button>
               <button class="build-subtab" data-subtab="cards" type="button">🃏 Esprits Dev</button>
@@ -437,66 +447,79 @@
         </div>
       </div>
 
-      <!-- Persona 5 Fast-Travel Map Modal -->
+      <!-- Persona 5 Fast-Travel Map Modal (Grouped into 3 clear categories!) -->
       <div id="map-modal" class="hidden" role="dialog" aria-modal="true">
         <div class="map-card">
           <div class="map-header">
             <div>
-              <div class="result-kicker">NAVIGATION RAPIDE · <span id="map-weather-pill">🌸 SAKURA</span></div>
+              <div class="result-kicker">CARTE DU CAMPUS · <span id="map-weather-pill">🌸 SAKURA</span></div>
               <h2>OÙ ALLER ?</h2>
             </div>
-            <button id="btn-map-close" class="modal-close-btn" type="button" aria-label="Fermer la carte">✕</button>
+            <div class="map-head-actions">
+              <button id="btn-map-help" class="modal-close-btn" type="button" aria-label="Comment jouer" title="Guide rapide">?</button>
+              <button id="btn-map-close" class="modal-close-btn" type="button" aria-label="Fermer la carte">✕</button>
+            </div>
           </div>
+
+          <div class="map-section-label">🗺️ ZONES DU CAMPUS</div>
           <div class="map-grid">
             <button class="map-loc" data-zone="plaza" type="button">
               <span class="loc-tag cyan">ACTION 3D</span>
-              <strong>🏛️ PLACE CENTRALE</strong>
-              <small>Cristal (3 Défis), Armurerie, Événements &amp; Orbes</small>
+              <strong>🏛️ Place Centrale</strong>
+              <small>Entraînement, Forge, Événements &amp; Orbes</small>
             </button>
             <button class="map-loc" data-zone="school" type="button">
-              <span class="loc-tag sky">CODE REVIEW</span>
-              <strong>🏫 L'ÉCOLE</strong>
-              <small>10 PRs, Debug Rush, Chrono &amp; Strategia</small>
+              <span class="loc-tag sky">COURS DEV</span>
+              <strong>🏫 L'École</strong>
+              <small>Missions Code, Debug Rush &amp; Strategia</small>
             </button>
             <button class="map-loc" data-zone="hideout" type="button">
               <span class="loc-tag gold">SOCIAL</span>
-              <strong>☕ REPAIRE CAFÉ</strong>
-              <small>Lien Nox (Passif Endure) &amp; Réunion Donjon</small>
+              <strong>☕ Repaire Café</strong>
+              <small>Lien Nox (Survis à 1 K.O.) &amp; Donjon</small>
             </button>
             <button class="map-loc" data-zone="rooftop" type="button">
               <span class="loc-tag violet">OBSERVATOIRE</span>
-              <strong>🔭 TOIT-OBSERVATOIRE</strong>
-              <small>Sandbox JS (12 Défis), Mode Photo 3D &amp; Jukebox</small>
+              <strong>🔭 Toit-Observatoire</strong>
+              <small>Sandbox JS (12 défis), Photo 3D &amp; Jukebox</small>
             </button>
+          </div>
+
+          <div class="map-section-label">⚔️ COMBAT &amp; FAILLE</div>
+          <div class="map-grid map-grid-3">
             <button class="map-loc map-dungeon" id="map-go-dungeon" type="button">
-              <span class="loc-tag crimson">BOSS 3D</span>
-              <strong>🔥 INFILTRER LE DONJON</strong>
+              <span class="loc-tag crimson">HISTOIRE</span>
+              <strong>🔥 Combattre le Boss</strong>
               <small id="map-dungeon-sub">Affronter l'Hydre Polymorphe !</small>
             </button>
             <button class="map-loc map-tower-quick" id="map-go-tower" type="button">
-              <span class="loc-tag violet">TOUR INFINIE</span>
-              <strong>🗼 TOUR DE LA FAILLE</strong>
-              <small id="map-tower-sub">Étages infinis &amp; Classement · Record : Ét.0</small>
+              <span class="loc-tag violet">CLASSEMENT</span>
+              <strong>🗼 Tour Infinie</strong>
+              <small id="map-tower-sub">Étages infinis · Record : Ét.0</small>
             </button>
             <button class="map-loc map-rush-quick" id="map-go-rush" type="button">
-              <span class="loc-tag crimson">BOSS RUSH</span>
-              <strong>👑 MODE BOSS RUSH</strong>
-              <small id="map-rush-sub">Vagues de Boss infinies · Record : 0</small>
+              <span class="loc-tag crimson">SÉRIE</span>
+              <strong>👑 Boss Rush</strong>
+              <small id="map-rush-sub">Vagues à la suite · Record : 0</small>
             </button>
+          </div>
+
+          <div class="map-section-label">⚡ RACCOURCIS RAPIDES</div>
+          <div class="map-grid map-grid-3">
             <button class="map-loc map-shop-quick" id="map-open-shop" type="button">
-              <span class="loc-tag gold">ARMURERIE</span>
-              <strong>⚔️ ARMURERIE &amp; BOUTIQUE</strong>
-              <small id="map-shop-sub">6 Armes 3D, Sérums &amp; Puces Cyber</small>
+              <span class="loc-tag gold">ÉQUIPEMENT</span>
+              <strong>⚔️ Forge &amp; Boutique</strong>
+              <small id="map-shop-sub">6 Armes 3D, Soins &amp; Puces</small>
+            </button>
+            <button class="map-loc map-event-quick" id="map-open-event" type="button">
+              <span class="loc-tag crimson">DU JOUR</span>
+              <strong>🎲 Événement Campus</strong>
+              <small id="map-event-sub">Choix interactif (Cartes, XP, ¥)</small>
             </button>
             <button class="map-loc map-photo-quick" id="map-open-photo" type="button">
               <span class="loc-tag cyan">STUDIO 3D</span>
-              <strong>📸 MODE PHOTO 3D</strong>
-              <small>Caméra libre, poses du héros &amp; capture PNG</small>
-            </button>
-            <button class="map-loc map-event-quick" id="map-open-event" type="button">
-              <span class="loc-tag crimson">ÉVÉNEMENT</span>
-              <strong>🎲 ÉVÉNEMENT CAMPUS</strong>
-              <small id="map-event-sub">Dialogue Persona à 3 choix (Cartes, XP, ATQ)</small>
+              <strong>📸 Mode Photo 3D</strong>
+              <small>Caméra libre, poses &amp; PNG</small>
             </button>
           </div>
         </div>
@@ -669,6 +692,45 @@
       </dialog>
     </section>
 
+    <!-- Native <dialog> Express 30-Second Visual Guide (Direct child of body so it opens on Title Screen too!) -->
+    <dialog id="guide-dialog" class="game-dialog" closedby="any" aria-labelledby="guide-title">
+      <div class="dialog-shell conf-shell">
+        <div class="map-header">
+          <div>
+            <div class="result-kicker">GUIDE EXPRESS · 3 RÉFLEXES</div>
+            <h1 id="guide-title" class="dialog-h1">COMMENT JOUER À DEVONA 3D</h1>
+          </div>
+          <button id="btn-guide-close" class="modal-close-btn" type="button" aria-label="Fermer le guide">✕</button>
+        </div>
+        <div class="guide-cards">
+          <div class="guide-card">
+            <div class="guide-num cyan">1</div>
+            <div>
+              <strong>🏛️ Prépare-toi sur le Campus</strong>
+              <p>Explore les 4 zones via la <b>Carte (M)</b> : résous des cours de code à l'École, code en direct sur le Toit et parle à tes alliés pour gagner de l'<b>ATQ</b>, de l'<b>XP</b> et des <b>Crédits ¥</b>. Ton <b>Drone 3D</b> ramasse automatiquement les orbes au sol !</p>
+            </div>
+          </div>
+          <div class="guide-card">
+            <div class="guide-num crimson">2</div>
+            <div>
+              <strong>⚔️ Combats de Boss en 3 réflexes</strong>
+              <p>• <b>Frappe (Clic / ⚔️)</b> pour charger ta barre d'énergie <b>ATB</b>.<br/>• Quand un bouton <b>1·2·3</b> brille en jaune, lance-le pour <b>briser la faiblesse</b> du Boss.<br/>• <b>Saute (Espace)</b> ou <b>Esquive (Shift)</b> les zones rouges. Dès que le Boss est étourdi (<b>CHOC</b>), déclenche l'<b>Assaut Général (X)</b> !</p>
+            </div>
+          </div>
+          <div class="guide-card">
+            <div class="guide-num gold">3</div>
+            <div>
+              <strong>⚡ Personnalise ton Build dans le Carnet</strong>
+              <p>Dépense tes <b>Points de Talent</b>, équipe jusqu'à <b>3 Cartes Esprits Dev</b>, forge une des <b>6 Armes 3D</b> (Forge) et teste tes limites dans la <b>Tour Infinie</b> !</p>
+            </div>
+          </div>
+        </div>
+        <button id="btn-guide-ok" class="cta-primary" type="button" style="width:100%;margin-top:12px;">
+          C'EST COMPRIS, ON Y VA ! ▶
+        </button>
+      </div>
+    </dialog>
+
     <!-- DYNAMIC FLOATING LEFT-THUMB JOYSTICK ZONE (Touch devices ONLY) -->
     <div id="touch-joystick-zone" class="hidden touch-only" aria-label="Zone de déplacement tactile">
       <div id="joystick-base">
@@ -785,14 +847,10 @@
 
       <div class="pc-controls-hint">
         <span><b>ZQSD</b> Bouger</span>
-        <span><b>ESPACE</b> Saut</span>
+        <span><b>CLIC</b> Frapper</span>
         <span><b>SHIFT</b> Esquive</span>
-        <span><b>CLIC/J</b> Combo</span>
-        <span><b>1·2·3</b> ATB</span>
-        <span><b>V</b> Soutien</span>
-        <span><b>X</b> Assaut</span>
-        <span><b>R</b> Ultime</span>
-        <span><b>H·T·U</b> Sac</span>
+        <span><b>ESPACE</b> Saut</span>
+        <span><b>1·2·3 / R</b> Compétences</span>
       </div>
 
       <!-- ERGONOMIC DUAL-ARC RADIAL ACTION WHEEL (Bottom-Right Thumb Zone!) -->

@@ -264,6 +264,10 @@ class DevonaGame {
   private elEventDialog = document.getElementById(
     "event-dialog",
   ) as HTMLDialogElement;
+  private elGuideDialog = document.getElementById(
+    "guide-dialog",
+  ) as HTMLDialogElement;
+  private elHelpBtn = document.getElementById("btn-help")!;
   private elPhotoHud = document.getElementById("photo-hud")!;
   private elToastRegion = document.getElementById("toast-region")!;
   private elRadarCanvas = document.getElementById(
@@ -423,7 +427,8 @@ class DevonaGame {
       this.elChronoDialog.open ||
       this.elSandboxDialog.open ||
       this.elDebugRushDialog.open ||
-      this.elEventDialog.open
+      this.elEventDialog.open ||
+      this.elGuideDialog.open
     );
   }
 
@@ -1373,6 +1378,26 @@ class DevonaGame {
       this.claimCampusEvent();
     });
 
+    // Express 30-second Guide <dialog> events
+    this.elHelpBtn.addEventListener("click", () => {
+      this.sound.uiClick();
+      if (!this.elGuideDialog.open) this.elGuideDialog.showModal();
+    });
+    document.getElementById("btn-map-help")!.addEventListener("click", () => {
+      this.toggleMap(false);
+      this.sound.uiClick();
+      if (!this.elGuideDialog.open) this.elGuideDialog.showModal();
+    });
+    document
+      .getElementById("btn-guide-close")!
+      .addEventListener("click", () => this.elGuideDialog.close());
+    document
+      .getElementById("btn-guide-ok")!
+      .addEventListener("click", () => {
+        this.sound.uiClick();
+        this.elGuideDialog.close();
+      });
+
     // Live JS Sandbox Mini-IDE <dialog> events
     document.getElementById("btn-sb-close")!.addEventListener("click", () => {
       this.elSandboxDialog.close();
@@ -1867,7 +1892,7 @@ class DevonaGame {
         btn.className = `nb-item${done ? "" : " locked"}`;
         btn.innerHTML = `
           <strong>${done ? "✅" : "🐛"} ${m.title}</strong>
-          <small>${m.tag} · ${m.filename} — ${done ? "PR mergée · Rejouer (+35 XP · +¥60)" : "Incident actif · +15 ATQ, +95 XP & +¥200"}</small>
+          <small>${m.tag} · ${m.filename} — ${done ? "Mission réussie · Rejouer (+35 XP · +¥60)" : "Bug actif · +15 ATQ, +95 XP & +¥200"}</small>
         `;
         btn.addEventListener("click", () => {
           this.toggleNotebook(false);
@@ -1879,6 +1904,22 @@ class DevonaGame {
     }
 
     if (tab === "talents") {
+      const strip = document.getElementById("build-stats-strip");
+      if (strip) {
+        const hero = HEROES[this.heroIndex];
+        const passives = this.getCurrentPassives();
+        const weapon = this.getEquippedWeaponDef();
+        const totalAtk = this.bonusAtk + passives.chipBonusAtk;
+        const totalHp = hero.hp + this.bonusMaxHp + passives.chipBonusHp;
+        const critPct = Math.round(passives.critChance * 100);
+        strip.innerHTML = `
+          <span>⚔️ ATQ +${totalAtk}</span>
+          <span>❤️ PV ${totalHp}</span>
+          <span>💥 Crit ${critPct}%</span>
+          ${passives.burnDps > 0 ? `<span>🔥 Brûlure ${passives.burnDps}/s</span>` : ""}
+          <span>${weapon.icon} ${weapon.name}</span>
+        `;
+      }
       const wrap = document.getElementById("talents-content")!;
       wrap.innerHTML = "";
       document
@@ -3159,25 +3200,47 @@ class DevonaGame {
       <span>¥${this.credits}</span>
     `;
 
+    const hasTalentPt = this.talentPoints > 0;
+    const hasClaimableQuest = this.dailyQuests.some((q) => {
+      if (q.claimed) return false;
+      const def = DAILY_QUEST_POOL.find((d) => d.id === q.id);
+      return def ? q.progress >= def.target : false;
+    });
+    document
+      .getElementById("tab-badge-build")
+      ?.classList.toggle("hidden", !hasTalentPt);
+    document
+      .getElementById("tab-badge-quests")
+      ?.classList.toggle("hidden", !hasClaimableQuest);
+    document
+      .getElementById("notebook-badge")
+      ?.classList.toggle("hidden", !hasTalentPt && !hasClaimableQuest);
+
     const objEl = document.getElementById("cal-objective");
     if (objEl) {
       if (this.daysLeft <= 1) {
-        objEl.textContent = "🔥 Jour J : Entre dans le Donjon vaincre le Boss !";
+        objEl.textContent = "🔥 Jour J : Affronte le Boss (Carte → Combattre)";
+      } else if (hasClaimableQuest) {
+        objEl.textContent = "🎁 Récompense prête ! Ouvre Carnet → Quêtes";
       } else if (this.campus.currentZone === "rooftop") {
         objEl.textContent =
-          "🔭 Toit : Sandbox JS Live, Mode Photo 3D & Jukebox Synthé !";
+          "🔭 Toit : Code JS Live, Photo 3D ou Jukebox";
       } else if (this.campus.currentZone === "school") {
         objEl.textContent =
-          "🎯 Code Review (+15 ATQ), Défi Chrono (60s) ou Lien Strategia";
+          "🏫 École : Corrige un bug (+15 ATQ) ou Quiz Chrono";
       } else if (this.campus.currentZone === "hideout") {
         objEl.textContent =
-          "🎯 Dialogue Confidant avec Nox (Passif Endure) ou Donjon";
+          "☕ Café : Parle à Nox (Survis à 1 K.O.)";
+      } else if (hasTalentPt && this.bugsFixedTotal > 0) {
+        objEl.textContent = "⚡ Point de Talent dispo ! (Carnet → Build)";
       } else if (this.bugsFixedTotal === 0) {
         objEl.textContent =
-          "🎯 École, Toit-Observatoire (Sandbox JS), Boutique Tech ou Cristal";
-      } else {
+          "🎯 Va à l'École (Carte) pour ton 1er cours (+15 ATQ)";
+      } else if (this.campusEventDay !== this.dayNumber) {
         objEl.textContent =
-          `🎯 ${wCfg.icon} ${wCfg.bonusDesc}`;
+          "🎲 Événement du jour disponible sur la Place !";
+      } else {
+        objEl.textContent = `🎯 ${wCfg.icon} ${wCfg.bonusDesc}`;
       }
     }
 
@@ -3202,7 +3265,9 @@ class DevonaGame {
       case "plaza-train":
         return { ico: "⚡", lbl: "DÉFIS" };
       case "plaza-shop":
-        return { ico: "🛒", lbl: "SHOP" };
+        return { ico: "⚔️", lbl: "FORGE" };
+      case "plaza-event":
+        return { ico: "🎲", lbl: "EVENT" };
       case "plaza-ally":
         return { ico: "🤝", lbl: "ALLIÉ" };
       case "door-school":
@@ -3365,6 +3430,7 @@ class DevonaGame {
       this.elBackCampus.classList.add("hidden");
       this.elMapBtn.classList.remove("hidden");
       this.elNotebookBtn.classList.remove("hidden");
+      this.elHelpBtn.classList.remove("hidden");
       this.elCampusHud.classList.remove("hidden");
       this.elJoyZone.classList.remove("hidden");
 
@@ -3409,6 +3475,7 @@ class DevonaGame {
       if (this.elSandboxDialog.open) this.elSandboxDialog.close();
       if (this.elDebugRushDialog.open) this.elDebugRushDialog.close();
       if (this.elEventDialog.open) this.elEventDialog.close();
+      if (this.elGuideDialog.open) this.elGuideDialog.close();
       if (this.campus.photoMode) this.exitPhotoMode();
       this.campus.stopTrainingChallenge();
       this.syncTrainingUiState(false);
@@ -3477,6 +3544,7 @@ class DevonaGame {
       this.elCampusHud.classList.add("hidden");
       this.elMapBtn.classList.add("hidden");
       this.elNotebookBtn.classList.add("hidden");
+      this.elHelpBtn.classList.add("hidden");
       this.elResult.classList.add("hidden");
       this.elCombatHud.classList.remove("hidden");
       this.elJoyZone.classList.remove("hidden");
