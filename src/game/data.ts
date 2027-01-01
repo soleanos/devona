@@ -92,6 +92,7 @@ export interface BossChapter {
   bossMaxHp: number;
   deadlineDays: number;
   hasRotatingLasers?: boolean;
+  hasSingularityMeteors?: boolean;
   forms: {
     name: string;
     shortCue: string;
@@ -308,7 +309,41 @@ export const CHAPTERS: BossChapter[] = [
       },
     ],
     victoryLine:
-      "EXPLOIT ABSOLU ! Tu as vaincu le Dragon Cyber Oméga et sauvé l'Académie Devona !",
+      "EXPLOIT ABSOLU ! Tu as vaincu le Dragon Cyber Oméga — le Sanctuaire de l'Architecte Zéro s'ouvre !",
+  },
+  {
+    id: 4,
+    palaceName: "DONJON 5 · CŒUR DE LA SINGULARITÉ",
+    bossName: "ARCHITECTE ZÉRO · SINGULARITÉ",
+    bossMaxHp: 680,
+    deadlineDays: 7,
+    hasRotatingLasers: true,
+    hasSingularityMeteors: true,
+    forms: [
+      {
+        name: "AU SOL",
+        shortCue: "Utilise 🗡️ ÉPÉE !",
+        color: 0x00f5d4,
+        colorHex: "#00f5d4",
+        elevation: 0.4,
+      },
+      {
+        name: "EN VOL",
+        shortCue: "Utilise 🏹 ARC !",
+        color: 0xffc300,
+        colorHex: "#ffc300",
+        elevation: 3.9,
+      },
+      {
+        name: "BOUCLIER",
+        shortCue: "Utilise 💥 CHOC !",
+        color: 0xf43f5e,
+        colorHex: "#f43f5e",
+        elevation: 2.0,
+      },
+    ],
+    victoryLine:
+      "LÉGENDE ABSOLUE ! Tu as terrassé l'Architecte Zéro et maîtrisé la Singularité de DEVONA !",
   },
 ];
 
@@ -320,10 +355,30 @@ export function createBossRushChapter(wave: number): BossChapter {
     ...base,
     id: Math.min(5, base.id + tier),
     hasRotatingLasers: base.hasRotatingLasers || wave >= 3,
+    hasSingularityMeteors: base.hasSingularityMeteors || wave >= 5,
     palaceName: `BOSS RUSH · VAGUE ${wave}`,
     bossName: tier > 0 ? `${base.bossName} MK-${tier + 1}` : `${base.bossName} (V${wave})`,
     bossMaxHp: scaledHp,
     victoryLine: `Vague ${wave} sécurisée ! Prépare-toi pour la vague ${wave + 1} !`,
+  };
+}
+
+export function createTowerFloorChapter(floor: number): BossChapter {
+  const base = CHAPTERS[(floor - 1) % CHAPTERS.length];
+  const tier = Math.floor((floor - 1) / CHAPTERS.length);
+  const scaledHp = Math.round(base.bossMaxHp * (1 + (floor - 1) * 0.28));
+  return {
+    ...base,
+    id: Math.min(5, base.id + tier),
+    hasRotatingLasers: base.hasRotatingLasers || floor >= 3,
+    hasSingularityMeteors: base.hasSingularityMeteors || floor >= 5,
+    palaceName: `🗼 TOUR DE LA FAILLE · ÉTAGE ${floor}`,
+    bossName:
+      tier > 0
+        ? `${base.bossName} ★${tier + 1}`
+        : `${base.bossName} · ÉT.${floor}`,
+    bossMaxHp: scaledHp,
+    victoryLine: `Étage ${floor} conquis ! Ascension vers l'étage ${floor + 1} !`,
   };
 }
 

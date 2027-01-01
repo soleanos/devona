@@ -7,6 +7,7 @@ import {
   ZoneId,
 } from "../game/data";
 import { CharacterRig, createCharacterRig } from "./character";
+import { DroneStyleId, WeaponShape } from "../game/systems";
 import {
   createAcademyBannerTexture,
   createBookshelfTexture,
@@ -36,7 +37,8 @@ export interface ZoneInteractable {
     | "chrono"
     | "sandbox"
     | "photo"
-    | "jukebox";
+    | "jukebox"
+    | "campus-event";
 }
 
 export interface RadarPoint {
@@ -210,6 +212,21 @@ export class CampusWorld {
   public photoPose: "idle" | "attack" | "guard" | "jump" = "idle";
   public photoZoom = 4.6;
   private customAuraHex: number | null = null;
+  private customWeaponShape: WeaponShape = "katana";
+  private customWeaponColor = 0x00f5d4;
+  public onOrbCollected?: (xp: number, credits: number) => void;
+  private droneStyle: DroneStyleId = "cyber-cat";
+  private droneGroup = new THREE.Group();
+  private dronePos = new THREE.Vector3(1.4, 1.85, 8.5);
+  private droneWings: THREE.Object3D[] = [];
+  private orbGroup = new THREE.Group();
+  private campusOrbs: {
+    mesh: THREE.Mesh;
+    zone: ZoneId;
+    baseY: number;
+    active: boolean;
+    respawnTimer: number;
+  }[] = [];
 
   constructor(hero: HeroConfig) {
     this.hemi = new THREE.HemisphereLight(0xb8dcff, 0x5c4738, 0.62);
@@ -274,6 +291,12 @@ export class CampusWorld {
 
     this.heroLight = new THREE.PointLight(hero.accentColor, 2.5, 9);
     this.group.add(this.heroLight);
+
+    // 3D Companion Drone Pet + Floating Collectible XP/Credit Orbs!
+    this.buildDroneMesh(this.droneStyle);
+    this.group.add(this.droneGroup);
+    this.initCampusOrbs();
+    this.group.add(this.orbGroup);
 
     this.setZone("plaza");
   }
@@ -867,11 +890,48 @@ export class CampusWorld {
       id: "plaza-shop",
       kind: "activity",
       activityId: "shop",
-      label: "🛒 BOUTIQUE TECH DEVONA",
-      sublabel: "Achète Sérums, Expresso ATB & Puces (Crédits ¥)",
+      label: "🛒 BOUTIQUE & ARMURERIE 3D",
+      sublabel: "Armes 3D, Sérums, Expresso ATB & Puces (Crédits ¥)",
       position: new THREE.Vector3(10.2, 2.8, 10.2),
       radius: 4.3,
       accentHex: "#ffc300",
+    });
+
+    // North-East Plaza: Golden Persona Campus Event Beacon!
+    const evGroup = new THREE.Group();
+    evGroup.position.set(10.6, 0, -9.8);
+    const evPed = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 0.9, 1.0, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.3,
+        metalness: 0.75,
+      }),
+    );
+    evPed.position.y = 0.5;
+    const evStar = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.48, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xf472b6,
+        emissive: 0xec4899,
+        emissiveIntensity: 1.5,
+        roughness: 0.15,
+      }),
+    );
+    evStar.position.y = 1.95;
+    evGroup.add(evPed, evStar);
+    this.animatedSpinners.push(evStar);
+    g.add(evGroup);
+    obs.push({ x: 10.6, z: -9.8, r: 1.25 });
+    inter.push({
+      id: "plaza-event",
+      kind: "activity",
+      activityId: "campus-event",
+      label: "🎲 ÉVÉNEMENT CAMPUS DU JOUR",
+      sublabel: "Dialogue interactif à 3 choix (Cartes, XP, ATQ ou ¥)",
+      position: new THREE.Vector3(10.6, 2.7, -9.8),
+      radius: 4.2,
+      accentHex: "#f472b6",
     });
 
     // South-West Plaza: 3D Squad Ally NPC (Confidant Le Chariot!)
@@ -1767,6 +1827,121 @@ export class CampusWorld {
     });
   }
 
+  private buildDroneMesh(style: DroneStyleId) {
+    while (this.droneGroup.children.length > 0) {
+      this.droneGroup.remove(this.droneGroup.children[0]);
+    }
+    this.droneWings = [];
+    const accent =
+      style === "cyber-cat"
+        ? 0x00f5d4
+        : style === "holo-owl"
+          ? 0xffc300
+          : 0xc084fc;
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.25,
+      metalness: 0.78,
+    });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: accent,
+      emissive: accent,
+      emissiveIntensity: 1.4,
+      roughness: 0.15,
+    });
+
+    if (style === "cyber-cat") {
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 14, 12),
+        bodyMat,
+      );
+      const earL = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.2, 4), glowMat);
+      earL.position.set(-0.14, 0.24, 0);
+      earL.rotation.z = 0.25;
+      const earR = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.2, 4), glowMat);
+      earR.position.set(0.14, 0.24, 0);
+      earR.rotation.z = -0.25;
+      const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, 0.04), glowMat);
+      eyeL.position.set(-0.08, 0.04, 0.22);
+      const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, 0.04), glowMat);
+      eyeR.position.set(0.08, 0.04, 0.22);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.018, 6, 20), glowMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = -0.18;
+      this.droneGroup.add(head, earL, earR, eyeL, eyeR, halo);
+      this.droneWings.push(halo);
+    } else if (style === "holo-owl") {
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.23, 12, 12),
+        bodyMat,
+      );
+      body.scale.set(0.95, 1.15, 0.9);
+      const eyeL = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.015, 6, 12), glowMat);
+      eyeL.position.set(-0.085, 0.06, 0.2);
+      const eyeR = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.015, 6, 12), glowMat);
+      eyeR.position.set(0.085, 0.06, 0.2);
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.16), glowMat);
+      wingL.position.set(-0.32, 0.04, -0.02);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.16), glowMat);
+      wingR.position.set(0.32, 0.04, -0.02);
+      this.droneGroup.add(body, eyeL, eyeR, wingL, wingR);
+      this.droneWings.push(wingL, wingR);
+    } else {
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), bodyMat);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.05), glowMat);
+      visor.position.set(0, 0.02, 0.17);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.02, 6, 20), glowMat);
+      ring.rotation.x = Math.PI / 2.4;
+      const antenna = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), glowMat);
+      antenna.position.y = 0.28;
+      this.droneGroup.add(cube, visor, ring, antenna);
+      this.droneWings.push(ring);
+    }
+    this.droneGroup.position.copy(this.dronePos);
+  }
+
+  private initCampusOrbs() {
+    const spots: { zone: ZoneId; x: number; z: number }[] = [
+      { zone: "plaza", x: -7.5, z: -6.5 },
+      { zone: "plaza", x: 6.8, z: 3.4 },
+      { zone: "plaza", x: -5.2, z: 12.6 },
+      { zone: "plaza", x: 12.5, z: -2.0 },
+      { zone: "rooftop", x: -5.5, z: 4.5 },
+      { zone: "rooftop", x: 5.5, z: -5.5 },
+      { zone: "rooftop", x: -2.5, z: -9.5 },
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      const mat = new THREE.MeshStandardMaterial({
+        color: i % 2 === 0 ? 0xffc300 : 0x00f5d4,
+        emissive: i % 2 === 0 ? 0xf59e0b : 0x06b6d4,
+        emissiveIntensity: 1.5,
+        roughness: 0.15,
+      });
+      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), mat);
+      mesh.position.set(s.x, 1.05, s.z);
+      this.orbGroup.add(mesh);
+      this.campusOrbs.push({
+        mesh,
+        zone: s.zone,
+        baseY: 1.05,
+        active: true,
+        respawnTimer: 0,
+      });
+    }
+  }
+
+  public setDroneStyle(style: DroneStyleId) {
+    this.droneStyle = style;
+    this.buildDroneMesh(style);
+  }
+
+  public setHeroWeapon(shape: WeaponShape, colorHex: number) {
+    this.customWeaponShape = shape;
+    this.customWeaponColor = colorHex;
+    this.player.setWeaponSkin(shape, colorHex);
+  }
+
   public setZone(zone: ZoneId) {
     this.currentZone = zone;
     this.zoneGroups.plaza.visible = zone === "plaza";
@@ -1779,6 +1954,11 @@ export class CampusWorld {
     this.cameraYaw = 0;
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
+    this.dronePos.set(this.playerPos.x + 1.2, 1.85, this.playerPos.z + 0.6);
+    this.droneGroup.position.copy(this.dronePos);
+    this.campusOrbs.forEach((orb) => {
+      orb.mesh.visible = orb.zone === zone && orb.active;
+    });
   }
 
   public applyWeather(weather: WeatherId) {
@@ -1937,6 +2117,7 @@ export class CampusWorld {
     const auraHex = this.customAuraHex ?? hero.accentColor;
     this.heroLight.color.setHex(auraHex);
     this.player.setAuraColor(auraHex);
+    this.player.setWeaponSkin(this.customWeaponShape, this.customWeaponColor);
 
     // Ensure Plaza Squad Ally NPC doesn't duplicate the player's own hero!
     if (this.plazaAllyRig) {
@@ -2653,6 +2834,70 @@ export class CampusWorld {
         b.mesh.scale.set(s, s, 1);
         (b.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
       }
+    }
+
+    // 3D Companion Drone Pet + Auto-Collect Glowing XP/Credit Orbs!
+    let nearestOrb: (typeof this.campusOrbs)[number] | null = null;
+    let nearestOrbDist = 5.4;
+    for (const orb of this.campusOrbs) {
+      if (!orb.active) {
+        orb.respawnTimer -= dt;
+        if (orb.respawnTimer <= 0) {
+          orb.active = true;
+          orb.mesh.visible = orb.zone === this.currentZone;
+        }
+        continue;
+      }
+      const inZone = orb.zone === this.currentZone && !isTitleMode && !this.trainingActive;
+      orb.mesh.visible = inZone;
+      if (!inZone) continue;
+      orb.mesh.rotation.y = time * 2.2;
+      orb.mesh.position.y = orb.baseY + Math.sin(time * 3.1 + orb.mesh.position.x) * 0.18;
+      const distToHero = Math.hypot(
+        orb.mesh.position.x - this.playerPos.x,
+        orb.mesh.position.z - this.playerPos.z,
+      );
+      if (distToHero < nearestOrbDist) {
+        nearestOrbDist = distToHero;
+        nearestOrb = orb;
+      }
+    }
+
+    const shoulderX = this.playerPos.x + Math.cos(this.playerYaw) * 1.05;
+    const shoulderZ = this.playerPos.z - Math.sin(this.playerYaw) * 1.05;
+    const targetDroneX = nearestOrb ? nearestOrb.mesh.position.x : shoulderX;
+    const targetDroneY = nearestOrb
+      ? nearestOrb.mesh.position.y + 0.15
+      : this.playerPos.y + 1.82 + Math.sin(time * 3.4) * 0.16;
+    const targetDroneZ = nearestOrb ? nearestOrb.mesh.position.z : shoulderZ;
+    const droneFollowSpeed = nearestOrb ? 9.5 : 5.2;
+    this.dronePos.x += (targetDroneX - this.dronePos.x) * Math.min(1, dt * droneFollowSpeed);
+    this.dronePos.y += (targetDroneY - this.dronePos.y) * Math.min(1, dt * droneFollowSpeed);
+    this.dronePos.z += (targetDroneZ - this.dronePos.z) * Math.min(1, dt * droneFollowSpeed);
+    this.droneGroup.position.copy(this.dronePos);
+    this.droneGroup.rotation.y = nearestOrb
+      ? Math.atan2(targetDroneX - this.dronePos.x, targetDroneZ - this.dronePos.z)
+      : this.playerYaw;
+    this.droneWings.forEach((w, idx) => {
+      if (this.droneStyle === "holo-owl") {
+        w.rotation.z = (idx === 0 ? 1 : -1) * Math.sin(time * 11) * 0.42;
+      } else {
+        w.rotation.z = time * 2.5;
+      }
+    });
+    if (
+      nearestOrb &&
+      Math.hypot(
+        this.dronePos.x - nearestOrb.mesh.position.x,
+        this.dronePos.z - nearestOrb.mesh.position.z,
+      ) < 0.75
+    ) {
+      nearestOrb.active = false;
+      nearestOrb.mesh.visible = false;
+      nearestOrb.respawnTimer = 18;
+      this.spawnBurstRing(nearestOrb.mesh.position.x, nearestOrb.mesh.position.z, 0xffc300);
+      this.onTrainingSfx?.("hit");
+      this.onOrbCollected?.(18, 25);
     }
 
     const portraitBoost = Math.max(0, 1 - camera.aspect);

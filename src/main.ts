@@ -16,6 +16,7 @@ import {
   WeatherId,
   ZoneId,
   createBossRushChapter,
+  createTowerFloorChapter,
 } from "./game/data";
 import {
   CODE_REVIEW_MISSIONS,
@@ -29,26 +30,43 @@ import {
 } from "./game/sandbox";
 import {
   AURA_PRESETS,
+  CAMPUS_EVENTS,
+  CARD_PACK_PRICE,
   CHRONO_QUESTIONS,
   CONFIDANTS,
+  CampusEventChoice,
+  CampusEventDef,
   ChipId,
   ChronoQuestion,
   ConfidantChoice,
   ConfidantId,
   ConsumableId,
   DAILY_QUEST_POOL,
+  DEBUG_RUSH_BUGS,
+  DRONE_STYLES,
   DailyQuestProgress,
+  DebugRushBug,
+  DroneStyleId,
+  FUSION_PRICE,
   MAX_LEVEL,
+  PERSONA_CARDS,
+  PersonaCardId,
   QuestEventKind,
   SHOP_CHIPS,
   SHOP_CONSUMABLES,
   SaveDataV1,
   TALENTS,
   TROPHIES,
+  TowerRunRecord,
+  WEAPONS,
+  WeaponDef,
+  WeaponId,
   clearSaveData,
   computeCombatPassives,
+  computeDevRank,
   generateDailyQuests,
   loadSaveData,
+  rollCardPack,
   writeSaveData,
   xpNeededForLevel,
 } from "./game/systems";
@@ -69,6 +87,7 @@ type CarnetTab =
   | "shop"
   | "confidants"
   | "trophies";
+type BuildSubTab = "tree" | "cards" | "style";
 
 const ZONE_LABELS: Record<ZoneId, string> = {
   plaza: "🏛️ PLACE CENTRALE",
@@ -90,7 +109,7 @@ class DevonaGame {
   private chapterIndex = 0;
   private customModelUrl: string | undefined = undefined;
 
-  // Persona 5 Royal Planning, XP/Talents, Weather, Credits, Confidants, Inventory & Trophies
+  // Persona 5 Royal Planning, XP/Talents, Armory, Persona Cards, Drone, Weather, Credits & Trophies
   private dayNumber = 12;
   private weekdayIdx = 0;
   private timeSlot: TimeSlot = 0;
@@ -101,6 +120,17 @@ class DevonaGame {
   private talentPoints = 1;
   private unlockedTalents = new Set<string>();
   private auraPresetId = "cyan";
+  private droneStyle: DroneStyleId = "cyber-cat";
+  private ownedWeapons = new Set<WeaponId>(["katana-cyber"]);
+  private equippedWeapon: WeaponId = "katana-cyber";
+  private ownedCards = new Set<PersonaCardId>(["spirit-ts", "spirit-docker"]);
+  private cardRanks: Partial<Record<PersonaCardId, number>> = {
+    "spirit-ts": 1,
+    "spirit-docker": 1,
+  };
+  private equippedCards: PersonaCardId[] = ["spirit-ts", "spirit-docker"];
+  private campusEventDay = 0;
+  private towerLeaderboard: TowerRunRecord[] = [];
   private bonusAtk = 0;
   private bonusMaxHp = 0;
   private bugsFixedTotal = 0;
@@ -129,17 +159,24 @@ class DevonaGame {
     bestTrainingRank: "-",
     bossRushBestWave: 0,
     chronoBestScore: 0,
+    debugRushBestScore: 0,
+    towerBestFloor: 0,
+    orbsCollected: 0,
   };
   private hasSavedRun = false;
 
-  // Boss Rush Mode state
+  // Boss Rush & Infinite Tower Mode state
   private bossRushActive = false;
   private bossRushWave = 1;
   private bossRushCarryHp: number | undefined = undefined;
+  private towerActive = false;
+  private towerFloor = 1;
+  private towerCarryHp: number | undefined = undefined;
   private combatOutcomeProcessed = false;
 
-  // Carnet, Confidant, Sandbox IDE, Photo Mode & Dev Chrono Quiz state
+  // Carnet, Build Sub-Tab, Confidant, Sandbox IDE, Debug Rush, Campus Event & Chrono state
   private activeCarnetTab: CarnetTab = "courses";
+  private activeBuildSubTab: BuildSubTab = "tree";
   private activeConfidantId: ConfidantId | null = null;
   private pendingConfidantChoice: ConfidantChoice | null = null;
   private activeSandbox: SandboxChallenge = SANDBOX_CHALLENGES[0];
@@ -151,6 +188,18 @@ class DevonaGame {
   private chronoIdx = 0;
   private chronoDeck: ChronoQuestion[] = [];
   private chronoLocked = false;
+
+  private debugRushActive = false;
+  private debugRushTimeLeft = 60;
+  private debugRushScore = 0;
+  private debugRushCombo = 1;
+  private debugRushFixed = 0;
+  private debugRushIdx = 0;
+  private debugRushDeck: DebugRushBug[] = [];
+  private debugRushLocked = false;
+
+  private activeCampusEvent: CampusEventDef | null = null;
+  private pendingEventChoice: CampusEventChoice | null = null;
 
   // Interactive Code Review / Bug Hunt & Training state
   private nextMissionIdx = 0;
@@ -208,6 +257,12 @@ class DevonaGame {
   ) as HTMLDialogElement;
   private elSandboxDialog = document.getElementById(
     "sandbox-dialog",
+  ) as HTMLDialogElement;
+  private elDebugRushDialog = document.getElementById(
+    "debugrush-dialog",
+  ) as HTMLDialogElement;
+  private elEventDialog = document.getElementById(
+    "event-dialog",
   ) as HTMLDialogElement;
   private elPhotoHud = document.getElementById("photo-hud")!;
   private elToastRegion = document.getElementById("toast-region")!;
@@ -323,6 +378,20 @@ class DevonaGame {
     this.campus = new CampusWorld(HEROES[this.heroIndex]);
     this.campus.applyWeather(this.weather);
     this.campus.setHeroAura(this.getSelectedAuraHex());
+    this.campus.setDroneStyle(this.droneStyle);
+    const startWeapon = this.getEquippedWeaponDef();
+    this.campus.setHeroWeapon(startWeapon.shape, startWeapon.colorHex);
+    this.campus.onOrbCollected = (xpGain, yenGain) => {
+      this.stats.orbsCollected++;
+      const yen = this.addCredits(yenGain);
+      this.gainXp(xpGain);
+      this.refreshCalendarHud();
+      this.showToast(
+        "🐾",
+        `Drone : Orbe collecté !`,
+        `+${xpGain} XP & +¥${yen} Crédits (Total orbes : ${this.stats.orbsCollected})`,
+      );
+    };
     this.campus.onTrainingUpdate = (st) => this.updateTrainingHud(st);
     this.campus.onTrainingComplete = (st) => this.showTrainingResult(st);
     this.campus.onTrainingSfx = (kind) => {
@@ -352,7 +421,9 @@ class DevonaGame {
       this.trainingResultOpen ||
       this.elConfDialog.open ||
       this.elChronoDialog.open ||
-      this.elSandboxDialog.open
+      this.elSandboxDialog.open ||
+      this.elDebugRushDialog.open ||
+      this.elEventDialog.open
     );
   }
 
@@ -375,6 +446,14 @@ class DevonaGame {
     this.talentPoints = saved.talentPoints;
     this.unlockedTalents = new Set(saved.unlockedTalents);
     this.auraPresetId = saved.auraPresetId;
+    this.droneStyle = saved.droneStyle;
+    this.ownedWeapons = new Set(saved.ownedWeapons);
+    this.equippedWeapon = saved.equippedWeapon;
+    this.ownedCards = new Set(saved.ownedCards);
+    this.cardRanks = { ...saved.cardRanks };
+    this.equippedCards = [...saved.equippedCards].slice(0, 3);
+    this.campusEventDay = saved.campusEventDay;
+    this.towerLeaderboard = [...saved.towerLeaderboard];
     this.bonusAtk = saved.bonusAtk;
     this.bonusMaxHp = saved.bonusMaxHp;
     this.bugsFixedTotal = saved.bugsFixedTotal;
@@ -409,6 +488,14 @@ class DevonaGame {
       talentPoints: this.talentPoints,
       unlockedTalents: Array.from(this.unlockedTalents),
       auraPresetId: this.auraPresetId,
+      droneStyle: this.droneStyle,
+      ownedWeapons: Array.from(this.ownedWeapons),
+      equippedWeapon: this.equippedWeapon,
+      ownedCards: Array.from(this.ownedCards),
+      cardRanks: { ...this.cardRanks },
+      equippedCards: [...this.equippedCards],
+      campusEventDay: this.campusEventDay,
+      towerLeaderboard: [...this.towerLeaderboard],
       bonusAtk: this.bonusAtk,
       bonusMaxHp: this.bonusMaxHp,
       bugsFixedTotal: this.bugsFixedTotal,
@@ -443,6 +530,14 @@ class DevonaGame {
     this.talentPoints = 1;
     this.unlockedTalents.clear();
     this.auraPresetId = "cyan";
+    this.droneStyle = "cyber-cat";
+    this.ownedWeapons = new Set<WeaponId>(["katana-cyber"]);
+    this.equippedWeapon = "katana-cyber";
+    this.ownedCards = new Set<PersonaCardId>(["spirit-ts", "spirit-docker"]);
+    this.cardRanks = { "spirit-ts": 1, "spirit-docker": 1 };
+    this.equippedCards = ["spirit-ts", "spirit-docker"];
+    this.campusEventDay = 0;
+    this.towerLeaderboard = [];
     this.bonusAtk = 0;
     this.bonusMaxHp = 0;
     this.bugsFixedTotal = 0;
@@ -465,9 +560,15 @@ class DevonaGame {
       bestTrainingRank: "-",
       bossRushBestWave: 0,
       chronoBestScore: 0,
+      debugRushBestScore: 0,
+      towerBestFloor: 0,
+      orbsCollected: 0,
     };
     this.campus.applyWeather(this.weather);
     this.campus.setHeroAura(this.getSelectedAuraHex());
+    this.campus.setDroneStyle(this.droneStyle);
+    const baseW = this.getEquippedWeaponDef();
+    this.campus.setHeroWeapon(baseW.shape, baseW.colorHex);
     this.refreshTitleSaveUi();
     this.refreshCalendarHud();
     this.showToast(
@@ -475,6 +576,33 @@ class DevonaGame {
       "Nouvelle partie prête",
       "Ta sauvegarde précédente a été réinitialisée.",
     );
+  }
+
+  private getEquippedWeaponDef(): WeaponDef {
+    return WEAPONS.find((w) => w.id === this.equippedWeapon) ?? WEAPONS[0];
+  }
+
+  private getCurrentPassives() {
+    return computeCombatPassives(
+      this.confidants,
+      this.equippedChip,
+      this.unlockedTalents,
+      this.equippedWeapon,
+      this.equippedCards,
+      this.cardRanks,
+    );
+  }
+
+  private checkDevRankTrophy() {
+    const rank = computeDevRank(
+      this.completedMissions.size,
+      this.completedSandboxes.size,
+      this.stats.chronoBestScore,
+      this.stats.debugRushBestScore,
+    );
+    if (rank.points >= 270) {
+      this.unlockTrophy("architect_s_plus");
+    }
   }
 
   private getSelectedAuraHex(): number {
@@ -485,11 +613,7 @@ class DevonaGame {
   }
 
   private addCredits(baseAmount: number): number {
-    const passives = computeCombatPassives(
-      this.confidants,
-      this.equippedChip,
-      this.unlockedTalents,
-    );
+    const passives = this.getCurrentPassives();
     const weatherMult = WEATHER_CONFIGS[this.weather].creditMult;
     const finalAmt = Math.round(baseAmount * weatherMult * passives.creditMult);
     this.credits += finalAmt;
@@ -1146,11 +1270,34 @@ class DevonaGame {
       });
     });
 
+    document.querySelectorAll(".build-subtab[data-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.sound.uiClick();
+        this.activeBuildSubTab = btn.getAttribute("data-subtab") as BuildSubTab;
+        document
+          .querySelectorAll(".build-subtab[data-subtab]")
+          .forEach((b) =>
+            b.classList.toggle(
+              "active",
+              b.getAttribute("data-subtab") === this.activeBuildSubTab,
+            ),
+          );
+        this.renderCarnetTab("talents");
+      });
+    });
+
     document
       .getElementById("btn-open-sandbox-from-carnet")!
       .addEventListener("click", () => {
         this.toggleNotebook(false);
         this.openSandboxIde();
+      });
+
+    document
+      .getElementById("btn-open-debugrush-from-carnet")!
+      .addEventListener("click", () => {
+        this.toggleNotebook(false);
+        this.openDebugRush();
       });
 
     document
@@ -1175,7 +1322,12 @@ class DevonaGame {
 
     document.getElementById("map-go-dungeon")!.addEventListener("click", () => {
       this.toggleMap(false);
-      this.enterCombat(this.chapterIndex, false);
+      this.enterCombat(this.chapterIndex, false, false);
+    });
+
+    document.getElementById("map-go-tower")!.addEventListener("click", () => {
+      this.toggleMap(false);
+      this.enterInfiniteTower(1);
     });
 
     document.getElementById("map-open-shop")!.addEventListener("click", () => {
@@ -1188,9 +1340,37 @@ class DevonaGame {
       this.enterPhotoMode();
     });
 
+    document.getElementById("map-open-event")!.addEventListener("click", () => {
+      this.toggleMap(false);
+      this.openCampusEvent();
+    });
+
     document.getElementById("map-go-rush")!.addEventListener("click", () => {
       this.toggleMap(false);
       this.enterBossRush(1);
+    });
+
+    // Debug Rush <dialog> events
+    document.getElementById("btn-dr-close")!.addEventListener("click", () => {
+      this.debugRushActive = false;
+      this.elDebugRushDialog.close();
+    });
+    this.elDebugRushDialog.addEventListener("close", () => {
+      this.debugRushActive = false;
+    });
+    document.getElementById("btn-dr-claim")!.addEventListener("click", () => {
+      this.claimDebugRushRewards();
+    });
+    document.getElementById("btn-dr-retry")!.addEventListener("click", () => {
+      this.startDebugRushRound();
+    });
+
+    // Persona Campus Event <dialog> events
+    document.getElementById("btn-ev-close")!.addEventListener("click", () => {
+      this.elEventDialog.close();
+    });
+    document.getElementById("btn-ev-claim")!.addEventListener("click", () => {
+      this.claimCampusEvent();
     });
 
     // Live JS Sandbox Mini-IDE <dialog> events
@@ -1395,9 +1575,12 @@ class DevonaGame {
       this.sound.uiClick();
       const won = this.combat?.getSnapshot().outcome === "victory";
       const wasRush = this.bossRushActive;
+      const wasTower = this.towerActive;
       this.bossRushActive = false;
       this.bossRushCarryHp = undefined;
-      if (won && !wasRush) {
+      this.towerActive = false;
+      this.towerCarryHp = undefined;
+      if (won && !wasRush && !wasTower) {
         this.chapterIndex = (this.chapterIndex + 1) % CHAPTERS.length;
         this.daysLeft = CHAPTERS[this.chapterIndex].deadlineDays;
         this.advanceDayAfterDungeon();
@@ -1410,6 +1593,18 @@ class DevonaGame {
       this.sound.uiClick();
       const snap = this.combat?.getSnapshot();
       const won = snap?.outcome === "victory";
+      if (this.towerActive) {
+        if (won && snap) {
+          const healCarry = Math.min(
+            snap.maxHp,
+            snap.hp + Math.round(snap.maxHp * 0.35),
+          );
+          this.enterInfiniteTower(this.towerFloor + 1, healCarry);
+        } else {
+          this.enterInfiniteTower(1);
+        }
+        return;
+      }
       if (this.bossRushActive) {
         if (won && snap) {
           const healCarry = Math.min(
@@ -1427,7 +1622,7 @@ class DevonaGame {
         this.daysLeft = CHAPTERS[this.chapterIndex].deadlineDays;
         this.persistSave();
       }
-      this.enterCombat(this.chapterIndex, false);
+      this.enterCombat(this.chapterIndex, false, false);
     });
   }
 
@@ -1613,10 +1808,10 @@ class DevonaGame {
         .classList.toggle("hidden", p !== tab);
     });
     const titles: Record<CarnetTab, string> = {
-      courses: "COURS CODE REVIEW, SANDBOX & CHRONO",
-      talents: "ARBRE DE TALENTS, AURA & JUKEBOX",
-      quests: "CONTRATS & QUÊTES DU JOUR",
-      shop: "BOUTIQUE TECH & PUCES",
+      courses: "COURS, SANDBOX JS, DEBUG RUSH & RANG DEV",
+      talents: "BUILD · TALENTS, ESPRITS DEV & DRONE 3D",
+      quests: "CONTRATS, ÉVÉNEMENT & TOUR INFINIE",
+      shop: "ARMURERIE 3D, BOUTIQUE & PUCES",
       confidants: "LIENS SOCIAUX (CONFIDANTS)",
       trophies: "SUCCÈS & TROPHÉES",
     };
@@ -1635,8 +1830,32 @@ class DevonaGame {
       `Niv. ${this.level}`;
 
     if (tab === "courses") {
+      const rank = computeDevRank(
+        this.completedMissions.size,
+        this.completedSandboxes.size,
+        this.stats.chronoBestScore,
+        this.stats.debugRushBestScore,
+      );
+      const rankCard = document.getElementById("dev-rank-card");
+      if (rankCard) {
+        rankCard.innerHTML = `
+          <div class="dev-rank-main">
+            <span class="dev-rank-ico" aria-hidden="true">${rank.icon}</span>
+            <div>
+              <span class="dev-rank-badge" style="border-color:${rank.cssHex};color:${rank.cssHex}">CERTIFICAT DEV · ${rank.tier}</span>
+              <div style="font-weight:800;font-size:15px;margin-top:2px;">${rank.title}</div>
+            </div>
+          </div>
+          <div style="text-align:right;font-size:12px;color:#cbd5e1;">
+            <strong>${rank.points} pts</strong><br/>
+            <small>Prochain : ${rank.nextTitle} (${rank.nextPoints} pts)</small>
+          </div>
+        `;
+      }
       document.getElementById("carnet-sandbox-count")!.textContent =
         `${this.completedSandboxes.size} / ${SANDBOX_CHALLENGES.length} défis`;
+      const drBest = document.getElementById("carnet-debugrush-best");
+      if (drBest) drBest.textContent = `Record : ${this.stats.debugRushBestScore} pts`;
       document.getElementById("carnet-chrono-best")!.textContent =
         `Record : ${this.stats.chronoBestScore} pts`;
       const list = document.getElementById("notebook-list")!;
@@ -1662,67 +1881,249 @@ class DevonaGame {
     if (tab === "talents") {
       const wrap = document.getElementById("talents-content")!;
       wrap.innerHTML = "";
+      document
+        .querySelectorAll(".build-subtab[data-subtab]")
+        .forEach((b) =>
+          b.classList.toggle(
+            "active",
+            b.getAttribute("data-subtab") === this.activeBuildSubTab,
+          ),
+        );
 
-      const needed = xpNeededForLevel(this.level);
-      const xpPct =
-        this.level >= MAX_LEVEL
-          ? 100
-          : Math.min(100, Math.round((this.xp / needed) * 100));
+      if (this.activeBuildSubTab === "tree") {
+        const needed = xpNeededForLevel(this.level);
+        const xpPct =
+          this.level >= MAX_LEVEL
+            ? 100
+            : Math.min(100, Math.round((this.xp / needed) * 100));
 
-      const xpCard = document.createElement("div");
-      xpCard.className = "xp-summary-card";
-      xpCard.innerHTML = `
-        <div class="xp-head">
-          <strong>⭐ NIVEAU ${this.level} ${this.level >= MAX_LEVEL ? "(MAX)" : ""}</strong>
-          <span class="shop-stock-pill">Points de Talent : ${this.talentPoints}</span>
-        </div>
-        <div class="xp-bar-track"><div class="xp-bar-fill" style="width:${xpPct}%"></div></div>
-        <small style="display:block;margin-top:5px;color:#cbd5e1;font-size:12px;">
-          XP : ${this.xp} / ${needed} · Chaque niveau offre +1 Point de Talent, +4 ATQ &amp; +10 PV Max !
-        </small>
-      `;
-      wrap.appendChild(xpCard);
+        const xpCard = document.createElement("div");
+        xpCard.className = "xp-summary-card";
+        xpCard.innerHTML = `
+          <div class="xp-head">
+            <strong>⭐ NIVEAU ${this.level} ${this.level >= MAX_LEVEL ? "(MAX)" : ""}</strong>
+            <span class="shop-stock-pill">Points de Talent : ${this.talentPoints}</span>
+          </div>
+          <div class="xp-bar-track"><div class="xp-bar-fill" style="width:${xpPct}%"></div></div>
+          <small style="display:block;margin-top:5px;color:#cbd5e1;font-size:12px;">
+            XP : ${this.xp} / ${needed} · Chaque niveau offre +1 Point de Talent, +4 ATQ &amp; +10 PV Max !
+          </small>
+        `;
+        wrap.appendChild(xpCard);
 
-      const branchesEl = document.createElement("div");
-      branchesEl.className = "talent-branches";
-      const branchMeta = [
-        { id: "lame", title: "⚔️ BRANCHE LAME" },
-        { id: "bastion", title: "🛡️ BRANCHE BASTION" },
-        { id: "tech", title: "⚡ BRANCHE TECH" },
-      ] as const;
+        const branchesEl = document.createElement("div");
+        branchesEl.className = "talent-branches";
+        const branchMeta = [
+          { id: "lame", title: "⚔️ BRANCHE LAME" },
+          { id: "bastion", title: "🛡️ BRANCHE BASTION" },
+          { id: "tech", title: "⚡ BRANCHE TECH" },
+        ] as const;
 
-      branchMeta.forEach((b) => {
-        const col = document.createElement("div");
-        col.className = "talent-col";
-        col.innerHTML = `<div class="talent-col-head">${b.title}</div>`;
-        TALENTS.filter((t) => t.branch === b.id).forEach((t) => {
-          const unlocked = this.unlockedTalents.has(t.id);
-          const reqMet = !t.requires || this.unlockedTalents.has(t.requires);
-          const canBuy = !unlocked && reqMet && this.talentPoints >= t.cost;
-          const node = document.createElement("button");
-          node.type = "button";
-          node.className = `talent-node${unlocked ? " unlocked" : ""}`;
-          node.disabled = unlocked || !canBuy;
-          node.innerHTML = `
-            <strong>${unlocked ? "✅" : reqMet ? t.icon : "🔒"} ${t.name}</strong>
-            <small>${t.desc}</small>
-            <span class="shop-stock-pill" style="align-self:flex-start">${unlocked ? "ACTIF" : reqMet ? `Débloquer (${t.cost} pt)` : "Prérequis requis"}</span>
-          `;
-          node.addEventListener("click", () => {
-            if (!canBuy) return;
-            this.talentPoints -= t.cost;
-            this.unlockedTalents.add(t.id);
-            this.sound.levelUpFanfare();
-            this.persistSave();
-            this.refreshCalendarHud();
-            this.renderCarnetTab("talents");
-            this.showToast(t.icon, `Talent débloqué : ${t.name}`, t.desc);
+        branchMeta.forEach((b) => {
+          const col = document.createElement("div");
+          col.className = "talent-col";
+          col.innerHTML = `<div class="talent-col-head">${b.title}</div>`;
+          TALENTS.filter((t) => t.branch === b.id).forEach((t) => {
+            const unlocked = this.unlockedTalents.has(t.id);
+            const reqMet = !t.requires || this.unlockedTalents.has(t.requires);
+            const canBuy = !unlocked && reqMet && this.talentPoints >= t.cost;
+            const node = document.createElement("button");
+            node.type = "button";
+            node.className = `talent-node${unlocked ? " unlocked" : ""}`;
+            node.setAttribute("data-talent", t.id);
+            node.disabled = unlocked || !canBuy;
+            node.innerHTML = `
+              <strong>${unlocked ? "✅" : reqMet ? t.icon : "🔒"} ${t.name}</strong>
+              <small>${t.desc}</small>
+              <span class="shop-stock-pill" style="align-self:flex-start">${unlocked ? "ACTIF" : reqMet ? `Débloquer (${t.cost} pt)` : "Prérequis requis"}</span>
+            `;
+            node.addEventListener("click", () => {
+              if (!canBuy) return;
+              this.talentPoints -= t.cost;
+              this.unlockedTalents.add(t.id);
+              this.sound.levelUpFanfare();
+              this.persistSave();
+              this.refreshCalendarHud();
+              this.renderCarnetTab("talents");
+              this.showToast(t.icon, `Talent débloqué : ${t.name}`, t.desc);
+            });
+            col.appendChild(node);
           });
-          col.appendChild(node);
+          branchesEl.appendChild(col);
         });
-        branchesEl.appendChild(col);
+        wrap.appendChild(branchesEl);
+        return;
+      }
+
+      if (this.activeBuildSubTab === "cards") {
+        const deckHead = document.createElement("div");
+        deckHead.className = "persona-deck-header";
+        deckHead.innerHTML = `
+          <div>
+            <strong>🃏 DECK ESPRITS DEV (${this.equippedCards.length} / 3 ACTIFS)</strong>
+            <div style="font-size:12px;color:#cbd5e1;margin-top:2px;">
+              Collection : ${this.ownedCards.size} / ${PERSONA_CARDS.length} · Les doublons montent le Rang ★ (+25% stats/rang) !
+            </div>
+          </div>
+        `;
+        const actRow = document.createElement("div");
+        actRow.className = "persona-action-row";
+
+        const packBtn = document.createElement("button");
+        packBtn.type = "button";
+        packBtn.id = "btn-buy-card-pack";
+        packBtn.className = "persona-pack-btn";
+        packBtn.disabled = this.credits < CARD_PACK_PRICE;
+        packBtn.textContent = `🎁 BOOSTER ESPRIT · ¥${CARD_PACK_PRICE}`;
+        packBtn.addEventListener("click", () => {
+          if (this.credits < CARD_PACK_PRICE) return;
+          this.credits -= CARD_PACK_PRICE;
+          const card = rollCardPack(Array.from(this.ownedCards));
+          const already = this.ownedCards.has(card.id);
+          this.ownedCards.add(card.id);
+          const nextRank = already
+            ? Math.min(3, (this.cardRanks[card.id] ?? 1) + 1)
+            : 1;
+          this.cardRanks[card.id] = nextRank;
+          if (!already && this.equippedCards.length < 3) {
+            this.equippedCards.push(card.id);
+          }
+          this.sound.levelUpFanfare();
+          this.unlockTrophy("persona_summoner");
+          this.persistSave();
+          this.refreshCalendarHud();
+          this.renderCarnetTab("talents");
+          this.showToast(
+            card.icon,
+            already
+              ? `Doublon ★${nextRank} : ${card.name} !`
+              : `Nouvelle Carte (${card.rarity}) : ${card.name} !`,
+            card.desc,
+          );
+        });
+
+        const canFuse =
+          this.ownedCards.size >= 2 &&
+          this.credits >= FUSION_PRICE &&
+          !this.ownedCards.has("spirit-singularity");
+        const fuseBtn = document.createElement("button");
+        fuseBtn.type = "button";
+        fuseBtn.id = "btn-fuse-persona";
+        fuseBtn.className = "persona-fuse-btn";
+        fuseBtn.disabled = !canFuse;
+        fuseBtn.textContent = this.ownedCards.has("spirit-singularity")
+          ? "🌌 SINGULARITÉ FORGÉE"
+          : `🔮 FUSION LÉGENDAIRE · ¥${FUSION_PRICE}`;
+        fuseBtn.addEventListener("click", () => {
+          if (!canFuse) return;
+          this.credits -= FUSION_PRICE;
+          this.ownedCards.add("spirit-singularity");
+          this.cardRanks["spirit-singularity"] = 1;
+          if (this.equippedCards.length < 3) {
+            this.equippedCards.push("spirit-singularity");
+          }
+          this.sound.ruptureBoom();
+          this.unlockTrophy("persona_summoner");
+          this.persistSave();
+          this.refreshCalendarHud();
+          this.renderCarnetTab("talents");
+          this.showToast(
+            "🌌",
+            "FUSION RÉUSSIE : Esprit Singularité !",
+            "+30 ATQ, +50 PV, +15% Crit & +25% dégâts Ultime !",
+          );
+        });
+
+        actRow.append(packBtn, fuseBtn);
+        deckHead.appendChild(actRow);
+        wrap.appendChild(deckHead);
+
+        const grid = document.createElement("div");
+        grid.className = "persona-cards-grid";
+        PERSONA_CARDS.forEach((c) => {
+          const owned = this.ownedCards.has(c.id);
+          const equipped = this.equippedCards.includes(c.id);
+          const rank = this.cardRanks[c.id] ?? 1;
+          const cardEl = document.createElement("div");
+          cardEl.className = `persona-card${equipped ? " equipped" : ""}${owned ? "" : " locked"}`;
+          cardEl.style.borderColor = equipped
+            ? c.cssHex
+            : owned
+              ? `${c.cssHex}66`
+              : "rgba(255,255,255,0.12)";
+          cardEl.innerHTML = `
+            <div class="persona-card-top">
+              <strong>${c.icon} ${c.name} ${owned ? "★".repeat(rank) : ""}</strong>
+              <span class="persona-rarity" style="color:${c.cssHex}">${c.rarity}</span>
+            </div>
+            <div class="persona-arcana">${c.arcana}</div>
+            <div class="persona-desc">${c.desc}</div>
+          `;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `shop-buy-btn${equipped ? " equip-btn" : ""}`;
+          btn.setAttribute("data-card", c.id);
+          if (!owned) {
+            btn.disabled = true;
+            btn.textContent = c.fusionOnly ? "🔮 Fusion uniquement" : "🔒 Booster Esprit";
+          } else if (equipped) {
+            btn.textContent = "✅ ÉQUIPÉE (RETIRER)";
+            btn.addEventListener("click", () => {
+              this.equippedCards = this.equippedCards.filter((id) => id !== c.id);
+              this.sound.uiClick();
+              this.persistSave();
+              this.renderCarnetTab("talents");
+            });
+          } else {
+            btn.disabled = this.equippedCards.length >= 3;
+            btn.textContent =
+              this.equippedCards.length >= 3
+                ? "DECK PLEIN (3/3)"
+                : "🃏 ÉQUIPER DANS LE DECK";
+            btn.addEventListener("click", () => {
+              if (this.equippedCards.length >= 3) return;
+              this.equippedCards.push(c.id);
+              this.sound.weakChime();
+              this.persistSave();
+              this.renderCarnetTab("talents");
+            });
+          }
+          cardEl.appendChild(btn);
+          grid.appendChild(cardEl);
+        });
+        wrap.appendChild(grid);
+        return;
+      }
+
+      // Subtab "style": 3D Drone Pet + 3D Hero Aura + Jukebox
+      const droneH = document.createElement("div");
+      droneH.className = "shop-section-title";
+      droneH.textContent = `🐾 DRONE FAMILIER 3D (AUTO-COLLECTE D'ORBES · ${this.stats.orbsCollected} RAMASSÉS)`;
+      wrap.appendChild(droneH);
+
+      const droneGrid = document.createElement("div");
+      droneGrid.className = "drone-grid";
+      DRONE_STYLES.forEach((d) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `drone-card${this.droneStyle === d.id ? " active" : ""}`;
+        b.setAttribute("data-drone", d.id);
+        b.innerHTML = `
+          <span class="drone-ico">${d.icon}</span>
+          <strong>${d.name}</strong>
+          <small>${d.desc}</small>
+        `;
+        b.addEventListener("click", () => {
+          this.droneStyle = d.id;
+          this.campus.setDroneStyle(d.id);
+          this.sound.weakChime();
+          this.persistSave();
+          this.renderCarnetTab("talents");
+          this.showToast(d.icon, `Drone actif : ${d.name}`, d.desc);
+        });
+        droneGrid.appendChild(b);
       });
-      wrap.appendChild(branchesEl);
+      wrap.appendChild(droneGrid);
 
       // 3D Hero Aura Customization
       const auraH = document.createElement("div");
@@ -1736,6 +2137,7 @@ class DevonaGame {
         const b = document.createElement("button");
         b.type = "button";
         b.className = `aura-swatch-btn${this.auraPresetId === a.id ? " active" : ""}`;
+        b.setAttribute("data-aura", a.id);
         b.innerHTML = `<span class="aura-dot" style="background:${a.cssHex}"></span>${a.name}`;
         b.addEventListener("click", () => {
           this.auraPresetId = a.id;
@@ -1767,6 +2169,7 @@ class DevonaGame {
         const b = document.createElement("button");
         b.type = "button";
         b.className = `aura-swatch-btn${this.sound.jukeboxMode === m.id ? " active" : ""}`;
+        b.setAttribute("data-jukebox", m.id);
         b.textContent = m.label;
         b.addEventListener("click", () => {
           this.sound.unlock();
@@ -1794,6 +2197,23 @@ class DevonaGame {
         <small style="color:#cbd5e1;font-size:12.5px;">${weatherInfo.bonusDesc}</small>
       `;
       wrap.appendChild(wCard);
+
+      // Quick Persona Campus Event trigger card
+      const evDoneToday = this.campusEventDay === this.dayNumber;
+      const evBtn = document.createElement("button");
+      evBtn.type = "button";
+      evBtn.id = "btn-carnet-campus-event";
+      evBtn.className = "debugrush-banner-btn";
+      evBtn.style.marginBottom = "10px";
+      evBtn.innerHTML = `
+        <span>🎲 <strong>ÉVÉNEMENT CAMPUS DU JOUR</strong> — Dialogue interactif à 3 choix !</span>
+        <span class="chrono-best-tag">${evDoneToday ? "✅ Vu aujourd'hui (Rejouer)" : "✨ DISPONIBLE"}</span>
+      `;
+      evBtn.addEventListener("click", () => {
+        this.toggleNotebook(false);
+        this.openCampusEvent();
+      });
+      wrap.appendChild(evBtn);
 
       this.dailyQuests.forEach((q) => {
         const def = DAILY_QUEST_POOL.find((d) => d.id === q.id);
@@ -1834,12 +2254,92 @@ class DevonaGame {
         card.appendChild(btn);
         wrap.appendChild(card);
       });
+
+      // Local Infinite Tower Leaderboard
+      const board = document.createElement("div");
+      board.className = "tower-board";
+      const rowsHtml =
+        this.towerLeaderboard.length === 0
+          ? `<div style="font-size:12px;color:#94a3b8;padding:6px 0;">Aucun record enregistré. Lance la 🗼 Tour de la Faille depuis la Carte !</div>`
+          : this.towerLeaderboard
+              .slice(0, 5)
+              .map(
+                (r, i) =>
+                  `<div class="tower-row"><span>#${i + 1} · <strong>Étage ${r.floor}</strong> · ${r.hero}</span><small style="color:#cbd5e1">${r.weapon} · ${r.date}</small></div>`,
+              )
+              .join("");
+      board.innerHTML = `
+        <div class="xp-head" style="margin-bottom:6px;">
+          <strong>🗼 CLASSEMENT LOCAL · TOUR DE LA FAILLE</strong>
+          <span class="shop-stock-pill">Record : Étage ${this.stats.towerBestFloor}</span>
+        </div>
+        ${rowsHtml}
+      `;
+      wrap.appendChild(board);
       return;
     }
 
     if (tab === "shop") {
       const wrap = document.getElementById("shop-content")!;
       wrap.innerHTML = "";
+
+      const h0 = document.createElement("div");
+      h0.className = "shop-section-title";
+      h0.textContent = "⚔️ ARMURERIE 3D — 6 ARMES NÉON VISIBLES EN MAIN";
+      wrap.appendChild(h0);
+
+      const g0 = document.createElement("div");
+      g0.className = "shop-grid";
+      WEAPONS.forEach((w) => {
+        const owned = this.ownedWeapons.has(w.id);
+        const equipped = this.equippedWeapon === w.id;
+        const card = document.createElement("div");
+        card.className = `shop-item-card${equipped ? " equipped" : ""}`;
+        card.innerHTML = `
+          <div class="shop-item-head">
+            <strong><span class="weapon-swatch-bar" style="background:${w.cssHex};box-shadow:0 0 8px ${w.cssHex}"></span>${w.icon} ${w.name}</strong>
+            <span class="shop-stock-pill">${equipped ? "EN MAIN" : owned ? "FORGÉE" : `¥${w.price}`}</span>
+          </div>
+          <small>${w.desc}</small>
+        `;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `shop-buy-btn${owned ? " equip-btn" : ""}`;
+        btn.setAttribute("data-weapon", w.id);
+        if (equipped) {
+          btn.disabled = true;
+          btn.textContent = "✅ ÉQUIPÉE EN 3D";
+        } else if (owned) {
+          btn.textContent = "⚔️ ÉQUIPER CETTE ARME";
+          btn.addEventListener("click", () => {
+            this.equippedWeapon = w.id;
+            this.campus.setHeroWeapon(w.shape, w.colorHex);
+            this.sound.weakChime();
+            this.persistSave();
+            this.renderCarnetTab("shop");
+            this.showToast(w.icon, `Arme équipée : ${w.name}`, w.desc);
+          });
+        } else {
+          btn.disabled = this.credits < w.price;
+          btn.textContent = `FORGER & ÉQUIPER · ¥${w.price}`;
+          btn.addEventListener("click", () => {
+            if (this.credits < w.price) return;
+            this.credits -= w.price;
+            this.ownedWeapons.add(w.id);
+            this.equippedWeapon = w.id;
+            this.campus.setHeroWeapon(w.shape, w.colorHex);
+            this.sound.levelUpFanfare();
+            this.unlockTrophy("neon_armorer");
+            this.persistSave();
+            this.refreshCalendarHud();
+            this.renderCarnetTab("shop");
+            this.showToast(w.icon, `Arme 3D forgée : ${w.name} !`, w.desc);
+          });
+        }
+        card.appendChild(btn);
+        g0.appendChild(card);
+      });
+      wrap.appendChild(g0);
 
       const h1 = document.createElement("div");
       h1.className = "shop-section-title";
@@ -2307,6 +2807,7 @@ class DevonaGame {
     const firstClear = !this.completedSandboxes.has(ch.id);
     this.completedSandboxes.add(ch.id);
     this.unlockTrophy("sandbox_coder");
+    this.checkDevRankTrophy();
     this.recordQuestProgress("sandbox", 1);
     const yen = this.addCredits(
       firstClear ? ch.rewardCredits : Math.round(ch.rewardCredits * 0.4),
@@ -2321,6 +2822,217 @@ class DevonaGame {
       "💻",
       `Sandbox validé : ${ch.fnName}()`,
       `${firstClear ? `+${ch.rewardAtk} ATQ · ` : ""}+${xpGain} XP & +¥${yen} !`,
+    );
+  }
+
+  private openDebugRush() {
+    this.sound.uiClick();
+    if (!this.elDebugRushDialog.open) {
+      this.elDebugRushDialog.showModal();
+    }
+    this.startDebugRushRound();
+  }
+
+  private startDebugRushRound() {
+    this.debugRushActive = true;
+    this.debugRushTimeLeft = 60;
+    this.debugRushScore = 0;
+    this.debugRushCombo = 1;
+    this.debugRushFixed = 0;
+    this.debugRushIdx = 0;
+    this.debugRushLocked = false;
+    this.debugRushDeck = [...DEBUG_RUSH_BUGS].sort(() => Math.random() - 0.5);
+    document.getElementById("dr-play-area")!.classList.remove("hidden");
+    document.getElementById("dr-result-area")!.classList.add("hidden");
+    document.getElementById("dr-feedback")!.classList.add("hidden");
+    this.renderDebugRushBug();
+  }
+
+  private renderDebugRushBug() {
+    if (this.debugRushIdx >= this.debugRushDeck.length) {
+      this.finishDebugRushRound();
+      return;
+    }
+    const bug = this.debugRushDeck[this.debugRushIdx];
+    document.getElementById("dr-timer")!.textContent =
+      `${this.debugRushTimeLeft.toFixed(1)}s`;
+    document.getElementById("dr-score")!.textContent = String(this.debugRushScore);
+    document.getElementById("dr-combo")!.textContent = `x${this.debugRushCombo}`;
+    document.getElementById("dr-count")!.textContent = String(this.debugRushFixed);
+    document.getElementById("dr-tag")!.textContent = bug.tag;
+    document.getElementById("dr-bug-title")!.textContent = bug.title;
+    document.getElementById("dr-snippet")!.textContent = bug.snippet;
+
+    const choicesEl = document.getElementById("dr-choices")!;
+    choicesEl.innerHTML = "";
+    const indexed = bug.choices.map((text, origIdx) => ({ text, origIdx }));
+    indexed.sort(() => Math.random() - 0.5);
+
+    indexed.forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chrono-choice-btn";
+      btn.textContent = opt.text;
+      btn.addEventListener("click", () => {
+        if (!this.debugRushActive || this.debugRushLocked) return;
+        this.debugRushLocked = true;
+        const fb = document.getElementById("dr-feedback")!;
+        fb.classList.remove("hidden");
+        const isCorrect = opt.origIdx === bug.correctIdx;
+        if (isCorrect) {
+          this.sound.weakChime();
+          const pts = 110 * this.debugRushCombo;
+          this.debugRushScore += pts;
+          this.debugRushFixed++;
+          this.debugRushCombo = Math.min(5, this.debugRushCombo + 1);
+          this.debugRushTimeLeft = Math.min(60, this.debugRushTimeLeft + 3);
+          btn.classList.add("correct");
+          fb.textContent = `✅ PATCHÉ (+${pts} pts · +3s · Combo x${this.debugRushCombo}) ! ${bug.why}`;
+        } else {
+          this.sound.hitPlayer();
+          this.debugRushCombo = 1;
+          btn.classList.add("wrong");
+          fb.textContent = `❌ Mauvais patch ! ${bug.why}`;
+        }
+        document.getElementById("dr-score")!.textContent = String(this.debugRushScore);
+        document.getElementById("dr-combo")!.textContent = `x${this.debugRushCombo}`;
+        document.getElementById("dr-count")!.textContent = String(this.debugRushFixed);
+        window.setTimeout(() => {
+          this.debugRushIdx++;
+          this.debugRushLocked = false;
+          fb.classList.add("hidden");
+          if (this.debugRushActive) this.renderDebugRushBug();
+        }, 900);
+      });
+      choicesEl.appendChild(btn);
+    });
+  }
+
+  private finishDebugRushRound() {
+    this.debugRushActive = false;
+    document.getElementById("dr-play-area")!.classList.add("hidden");
+    const resArea = document.getElementById("dr-result-area")!;
+    resArea.classList.remove("hidden");
+    if (this.debugRushScore > this.stats.debugRushBestScore) {
+      this.stats.debugRushBestScore = this.debugRushScore;
+    }
+    this.checkDevRankTrophy();
+    const atkBonus = Math.min(14, Math.max(2, Math.floor(this.debugRushScore / 260)));
+    const yenEst = Math.max(80, Math.round(this.debugRushScore * 0.24));
+    const xpEst = Math.max(50, Math.round(this.debugRushScore * 0.14));
+    document.getElementById("dr-res-title")!.textContent =
+      `🐛 SCORE : ${this.debugRushScore} PTS (${this.debugRushFixed} BUGS PATCHÉS)`;
+    document.getElementById("dr-res-desc")!.textContent =
+      `Record personnel : ${this.stats.debugRushBestScore} pts · Récompenses : +${atkBonus} ATQ, +${xpEst} XP & +¥${yenEst} !`;
+    this.persistSave();
+  }
+
+  private claimDebugRushRewards() {
+    const atkBonus = Math.min(14, Math.max(2, Math.floor(this.debugRushScore / 260)));
+    const yenBase = Math.max(80, Math.round(this.debugRushScore * 0.24));
+    const xpGain = Math.max(50, Math.round(this.debugRushScore * 0.14));
+    this.bonusAtk += atkBonus;
+    const yen = this.addCredits(yenBase);
+    this.gainXp(xpGain);
+    this.recordQuestProgress("pr", 1);
+    this.elDebugRushDialog.close();
+    this.persistSave();
+    this.refreshCalendarHud();
+    this.showToast(
+      "🐛",
+      `Debug Rush validé (${this.debugRushScore} pts)`,
+      `+${atkBonus} ATQ · +${xpGain} XP & +¥${yen} Crédits !`,
+    );
+  }
+
+  private openCampusEvent() {
+    this.sound.uiClick();
+    const idx = (this.dayNumber + this.timeSlot) % CAMPUS_EVENTS.length;
+    const ev = CAMPUS_EVENTS[idx];
+    this.activeCampusEvent = ev;
+    this.pendingEventChoice = null;
+
+    (document.getElementById("ev-portrait") as HTMLImageElement).src = ev.portrait;
+    document.getElementById("ev-tag")!.textContent = ev.tag;
+    document.getElementById("ev-title")!.textContent = ev.title;
+    document.getElementById("ev-speaker")!.textContent = ev.speaker;
+    document.getElementById("ev-prompt")!.textContent = ev.prompt;
+    document.getElementById("ev-outcome")!.classList.add("hidden");
+
+    const choicesWrap = document.getElementById("ev-choices")!;
+    choicesWrap.innerHTML = "";
+    choicesWrap.classList.remove("hidden");
+
+    ev.choices.forEach((ch) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "conf-choice-btn";
+      btn.textContent = ch.label;
+      btn.addEventListener("click", () => {
+        this.sound.weakChime();
+        this.pendingEventChoice = ch;
+        choicesWrap.classList.add("hidden");
+        document.getElementById("ev-outcome-text")!.textContent = ch.outcome;
+        const parts: string[] = [];
+        if (ch.deltaXp > 0) parts.push(`+${ch.deltaXp} XP`);
+        if (ch.deltaCredits > 0) parts.push(`+¥${ch.deltaCredits}`);
+        if (ch.deltaAtk > 0) parts.push(`+${ch.deltaAtk} ATQ`);
+        if (ch.deltaHp > 0) parts.push(`+${ch.deltaHp} PV Max`);
+        if (ch.grantPotion) parts.push(`+1 🧪 Sérum Nano`);
+        if (ch.grantCardPack) parts.push(`+1 🃏 Carte Esprit Dev !`);
+        document.getElementById("ev-rewards-box")!.textContent =
+          `🎁 Récompense : ${parts.join(" · ")}`;
+        document.getElementById("ev-outcome")!.classList.remove("hidden");
+      });
+      choicesWrap.appendChild(btn);
+    });
+
+    if (!this.elEventDialog.open) {
+      this.elEventDialog.showModal();
+    }
+  }
+
+  private claimCampusEvent() {
+    const ch = this.pendingEventChoice;
+    if (!ch || !this.activeCampusEvent) {
+      this.elEventDialog.close();
+      return;
+    }
+    const firstToday = this.campusEventDay !== this.dayNumber;
+    const mult = firstToday ? 1 : 0.35;
+    this.campusEventDay = this.dayNumber;
+
+    const xpGain = Math.round(ch.deltaXp * mult);
+    const yen = this.addCredits(Math.round(ch.deltaCredits * mult));
+    const atkGain = Math.round(ch.deltaAtk * mult);
+    const hpGain = Math.round(ch.deltaHp * mult);
+    this.bonusAtk += atkGain;
+    this.bonusMaxHp += hpGain;
+    if (ch.grantPotion && firstToday) {
+      this.inventory.potion = (this.inventory.potion ?? 0) + 1;
+    }
+    let cardMsg = "";
+    if (ch.grantCardPack && firstToday) {
+      const card = rollCardPack(Array.from(this.ownedCards));
+      const already = this.ownedCards.has(card.id);
+      this.ownedCards.add(card.id);
+      this.cardRanks[card.id] = already
+        ? Math.min(3, (this.cardRanks[card.id] ?? 1) + 1)
+        : 1;
+      if (!already && this.equippedCards.length < 3) {
+        this.equippedCards.push(card.id);
+      }
+      this.unlockTrophy("persona_summoner");
+      cardMsg = ` · Carte ${card.icon} ${card.name} !`;
+    }
+    this.gainXp(xpGain);
+    this.elEventDialog.close();
+    this.persistSave();
+    this.refreshCalendarHud();
+    this.showToast(
+      "🎲",
+      `Événement résolu : ${this.activeCampusEvent.speaker}`,
+      `+${xpGain} XP · +¥${yen}${atkGain > 0 ? ` · +${atkGain} ATQ` : ""}${cardMsg}`,
     );
   }
 
@@ -2394,10 +3106,21 @@ class DevonaGame {
     if (mw) mw.textContent = `${wCfg.icon} ${wCfg.label}`;
     document.getElementById("map-dungeon-sub")!.textContent =
       `Infiltrer : ${CHAPTERS[this.chapterIndex].palaceName}`;
+    const twSub = document.getElementById("map-tower-sub");
+    if (twSub) {
+      twSub.textContent = `Étages infinis & Classement · Record : Étage ${this.stats.towerBestFloor}`;
+    }
     document.getElementById("map-shop-sub")!.textContent =
-      `Solde : ¥${this.credits} · Puces & Sérums de combat`;
+      `Solde : ¥${this.credits} · 6 Armes 3D, Puces & Sérums`;
     document.getElementById("map-rush-sub")!.textContent =
       `Vagues de Boss infinies · Record : Vague ${this.stats.bossRushBestWave}`;
+    const evSub = document.getElementById("map-event-sub");
+    if (evSub) {
+      evSub.textContent =
+        this.campusEventDay === this.dayNumber
+          ? "✅ Déjà joué aujourd'hui (Rejouer pour bonus réduit)"
+          : "✨ Événement Persona disponible aujourd'hui !";
+    }
   }
 
   private applyCampusAtmosphere() {
@@ -2652,13 +3375,27 @@ class DevonaGame {
 
   private enterBossRush(wave: number, carryHp?: number) {
     this.bossRushActive = true;
+    this.towerActive = false;
     this.bossRushWave = wave;
     this.bossRushCarryHp = carryHp;
-    this.enterCombat(this.chapterIndex, true);
+    this.enterCombat(this.chapterIndex, true, false);
   }
 
-  private enterCombat(chapterIdx: number, isBossRush = false) {
+  private enterInfiniteTower(floor: number, carryHp?: number) {
+    this.towerActive = true;
+    this.bossRushActive = false;
+    this.towerFloor = floor;
+    this.towerCarryHp = carryHp;
+    this.enterCombat(this.chapterIndex, false, true);
+  }
+
+  private enterCombat(
+    chapterIdx: number,
+    isBossRush = false,
+    isTower = false,
+  ) {
     this.bossRushActive = isBossRush;
+    this.towerActive = isTower;
     this.combatOutcomeProcessed = false;
     this.sound.portalEnter();
     this.flashTransition(() => {
@@ -2670,6 +3407,8 @@ class DevonaGame {
       if (this.elConfDialog.open) this.elConfDialog.close();
       if (this.elChronoDialog.open) this.elChronoDialog.close();
       if (this.elSandboxDialog.open) this.elSandboxDialog.close();
+      if (this.elDebugRushDialog.open) this.elDebugRushDialog.close();
+      if (this.elEventDialog.open) this.elEventDialog.close();
       if (this.campus.photoMode) this.exitPhotoMode();
       this.campus.stopTrainingChallenge();
       this.syncTrainingUiState(false);
@@ -2679,14 +3418,13 @@ class DevonaGame {
       }
 
       const hero = HEROES[this.heroIndex];
-      const ch = isBossRush
-        ? createBossRushChapter(this.bossRushWave)
-        : CHAPTERS[chapterIdx];
-      const passives = computeCombatPassives(
-        this.confidants,
-        this.equippedChip,
-        this.unlockedTalents,
-      );
+      const ch = isTower
+        ? createTowerFloorChapter(this.towerFloor)
+        : isBossRush
+          ? createBossRushChapter(this.bossRushWave)
+          : CHAPTERS[chapterIdx];
+      const passives = this.getCurrentPassives();
+      const weapon = this.getEquippedWeaponDef();
       this.combat = new CombatArena(
         hero,
         ch,
@@ -2696,8 +3434,13 @@ class DevonaGame {
         this.initialUltime,
         this.customModelUrl,
         passives,
-        isBossRush ? this.bossRushCarryHp : undefined,
+        isTower
+          ? this.towerCarryHp
+          : isBossRush
+            ? this.bossRushCarryHp
+            : undefined,
         this.getSelectedAuraHex(),
+        { shape: weapon.shape, colorHex: weapon.colorHex },
       );
       this.combat.onFloatingPop = (pop) => this.spawnFloatingPop(pop);
       this.combat.onCutIn = (label, color, portrait) =>
@@ -2712,9 +3455,11 @@ class DevonaGame {
       this.mode = "combat";
       document.body.dataset.mode = "combat";
 
-      document.getElementById("boss-tag-badge")!.textContent = isBossRush
-        ? `VAGUE ${this.bossRushWave}`
-        : "BOSS";
+      document.getElementById("boss-tag-badge")!.textContent = isTower
+        ? `🗼 ÉT.${this.towerFloor}`
+        : isBossRush
+          ? `VAGUE ${this.bossRushWave}`
+          : "BOSS";
       document.getElementById("boss-name")!.textContent = ch.bossName;
       (document.getElementById("hud-hero-portrait") as HTMLImageElement).src =
         hero.portrait;
@@ -2742,7 +3487,7 @@ class DevonaGame {
 
   private handleInteraction(item: ZoneInteractable) {
     if (item.kind === "dungeon") {
-      this.enterCombat(this.chapterIndex, false);
+      this.enterCombat(this.chapterIndex, false, false);
       return;
     }
 
@@ -2773,7 +3518,10 @@ class DevonaGame {
       } else if (item.activityId === "photo") {
         this.enterPhotoMode();
       } else if (item.activityId === "jukebox") {
+        this.activeBuildSubTab = "style";
         this.openCarnetTab("talents");
+      } else if (item.activityId === "campus-event") {
+        this.openCampusEvent();
       } else if (item.activityId === "train") {
         this.openTrainingPicker();
       }
@@ -2853,9 +3601,11 @@ class DevonaGame {
   private updateCombatHud() {
     if (!this.combat) return;
     const snap = this.combat.getSnapshot();
-    const ch = this.bossRushActive
-      ? createBossRushChapter(this.bossRushWave)
-      : CHAPTERS[this.chapterIndex];
+    const ch = this.towerActive
+      ? createTowerFloorChapter(this.towerFloor)
+      : this.bossRushActive
+        ? createBossRushChapter(this.bossRushWave)
+        : CHAPTERS[this.chapterIndex];
     const form = ch.forms[snap.bossForm];
 
     (document.getElementById("boss-hp-fill") as HTMLElement).style.width =
@@ -2963,10 +3713,20 @@ class DevonaGame {
               ? 40
               : 0;
       const baseYen = isWin
-        ? (this.bossRushActive ? 180 + this.bossRushWave * 40 : 350) + styleBonus
+        ? (this.towerActive
+            ? 210 + this.towerFloor * 55
+            : this.bossRushActive
+              ? 180 + this.bossRushWave * 40
+              : 350) + styleBonus
         : 0;
       const yenEarned = isWin ? this.addCredits(baseYen) : 0;
-      const xpEarned = isWin ? (this.bossRushActive ? 120 : 160) : 0;
+      const xpEarned = isWin
+        ? this.towerActive
+          ? 135 + this.towerFloor * 15
+          : this.bossRushActive
+            ? 120
+            : 160
+        : 0;
 
       if (snap.perfectDodges > 0) {
         this.recordQuestProgress("dodge", snap.perfectDodges);
@@ -2977,8 +3737,27 @@ class DevonaGame {
         this.stats.perfectDodges += snap.perfectDodges;
         this.stats.allOutAttacks += snap.allOutCount;
         this.unlockTrophy("boss_slayer");
-        if (!this.bossRushActive && this.chapterIndex === 3) {
+        if (!this.bossRushActive && !this.towerActive && this.chapterIndex === 3) {
           this.unlockTrophy("dragon_slayer");
+        }
+        if (!this.bossRushActive && !this.towerActive && this.chapterIndex === 4) {
+          this.unlockTrophy("architect_s_plus");
+        }
+        if (this.towerActive) {
+          if (this.towerFloor > this.stats.towerBestFloor) {
+            this.stats.towerBestFloor = this.towerFloor;
+          }
+          if (this.towerFloor >= 3) this.unlockTrophy("tower_climber");
+          const heroName = HEROES[this.heroIndex].name;
+          const weaponName = this.getEquippedWeaponDef().name;
+          this.towerLeaderboard.push({
+            floor: this.towerFloor,
+            hero: heroName,
+            weapon: weaponName,
+            date: `J${this.dayNumber} AVR`,
+          });
+          this.towerLeaderboard.sort((a, b) => b.floor - a.floor);
+          this.towerLeaderboard = this.towerLeaderboard.slice(0, 6);
         }
         if (this.bossRushActive) {
           if (this.bossRushWave > this.stats.bossRushBestWave) {
@@ -2992,25 +3771,33 @@ class DevonaGame {
       }
 
       document.getElementById("result-kicker")!.textContent = isWin
-        ? this.bossRushActive
-          ? `BOSS RUSH · VAGUE ${this.bossRushWave} VALIDÉE !`
-          : "PALAIS SÉCURISÉ !"
-        : this.bossRushActive
-          ? `BOSS RUSH TERMINÉ · VAGUE ${this.bossRushWave}`
-          : "K.O.";
+        ? this.towerActive
+          ? `🗼 TOUR DE LA FAILLE · ÉTAGE ${this.towerFloor} CONQUIS !`
+          : this.bossRushActive
+            ? `BOSS RUSH · VAGUE ${this.bossRushWave} VALIDÉE !`
+            : "PALAIS SÉCURISÉ !"
+        : this.towerActive
+          ? `🗼 TOUR TERMINÉE · ÉTAGE ${this.towerFloor}`
+          : this.bossRushActive
+            ? `BOSS RUSH TERMINÉ · VAGUE ${this.bossRushWave}`
+            : "K.O.";
       document.getElementById("result-title")!.textContent = isWin
         ? `VICTOIRE · RANG ${snap.peakStyleRank} !`
         : "DÉFAITE";
       document.getElementById("result-desc")!.textContent = isWin
         ? `${snap.statusText} Récompense : +${xpEarned} XP & +¥${yenEarned} Crédits Devona (Style ${snap.peakStyleRank}) !`
         : snap.statusText;
-      document.getElementById("btn-result-next")!.textContent = this.bossRushActive
+      document.getElementById("btn-result-next")!.textContent = this.towerActive
         ? isWin
-          ? `VAGUE ${this.bossRushWave + 1} (+40% PV) 🔥`
-          : "RELANCER BOSS RUSH 🔁"
-        : isWin
-          ? "DONJON SUIVANT 🔥"
-          : "RÉESSAYER LE DONJON";
+          ? `🗼 ÉTAGE ${this.towerFloor + 1} (+35% PV) 🔥`
+          : "RELANCER LA TOUR 🔁"
+        : this.bossRushActive
+          ? isWin
+            ? `VAGUE ${this.bossRushWave + 1} (+40% PV) 🔥`
+            : "RELANCER BOSS RUSH 🔁"
+          : isWin
+            ? "DONJON SUIVANT 🔥"
+            : "RÉESSAYER LE DONJON";
       this.elResult.classList.remove("hidden");
     }
   }
@@ -3027,6 +3814,16 @@ class DevonaGame {
       if (timerEl) timerEl.textContent = `${this.chronoTimeLeft.toFixed(1)}s`;
       if (this.chronoTimeLeft <= 0) {
         this.finishChronoRound();
+      }
+    }
+
+    // Tick 60s Debug Rush countdown when active
+    if (this.debugRushActive && this.elDebugRushDialog.open) {
+      this.debugRushTimeLeft = Math.max(0, this.debugRushTimeLeft - dt);
+      const timerEl = document.getElementById("dr-timer");
+      if (timerEl) timerEl.textContent = `${this.debugRushTimeLeft.toFixed(1)}s`;
+      if (this.debugRushTimeLeft <= 0) {
+        this.finishDebugRushRound();
       }
     }
 

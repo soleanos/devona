@@ -8,12 +8,14 @@ import {
   VRMUtils,
 } from "@pixiv/three-vrm";
 import { CharacterPresetId } from "../game/data";
+import { WeaponShape } from "../game/systems";
 
 export interface CharacterRig {
   root: THREE.Group;
   weaponGroup: THREE.Group;
   auraRing: THREE.Mesh;
   setWeaponMode: (mode: 0 | 1 | 2) => void;
+  setWeaponSkin: (shape: WeaponShape, colorHex: number) => void;
   setAuraColor: (hex: number) => void;
   loadCustomModel: (url: string) => Promise<void>;
   updateAnim: (
@@ -58,14 +60,17 @@ function lerpBoneRot(
 function buildWeaponSet(accentColor: number): {
   weaponGroup: THREE.Group;
   setMode: (mode: 0 | 1 | 2) => void;
+  setSkin: (shape: WeaponShape, colorHex: number) => void;
 } {
   const weaponGroup = new THREE.Group();
+  let bladeSkinColor = accentColor;
+  let activeMode: 0 | 1 | 2 = 0;
 
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentColor,
     emissive: accentColor,
-    emissiveIntensity: 0.9,
-    roughness: 0.2,
+    emissiveIntensity: 1.05,
+    roughness: 0.18,
     metalness: 0.7,
   });
   const steelMat = new THREE.MeshStandardMaterial({
@@ -79,30 +84,111 @@ function buildWeaponSet(accentColor: number): {
     metalness: 0.85,
   });
 
-  // 0: Cyber Katana
+  // 0: Main Blade Group with 6 swappable 3D Armory silhouettes
   const bladeMesh = new THREE.Group();
   bladeMesh.rotation.set(Math.PI * 0.5, 0, 0);
   bladeMesh.position.set(0, -0.02, 0.04);
   const hilt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.016, 0.018, 0.26, 8),
+    new THREE.CylinderGeometry(0.016, 0.018, 0.28, 8),
     steelMat,
   );
   const tsuba = new THREE.Mesh(
-    new THREE.BoxGeometry(0.09, 0.022, 0.12),
+    new THREE.BoxGeometry(0.095, 0.024, 0.13),
     goldMat,
   );
-  tsuba.position.y = 0.13;
+  tsuba.position.y = 0.14;
   const edge = new THREE.Mesh(
-    new THREE.BoxGeometry(0.012, 1.02, 0.045),
+    new THREE.BoxGeometry(0.012, 1.04, 0.046),
     accentMat,
   );
-  edge.position.set(0, 0.65, 0.014);
+  edge.position.set(0, 0.66, 0.014);
   const spine = new THREE.Mesh(
-    new THREE.BoxGeometry(0.018, 1.0, 0.03),
+    new THREE.BoxGeometry(0.018, 1.02, 0.03),
     steelMat,
   );
-  spine.position.set(0, 0.64, -0.014);
+  spine.position.set(0, 0.65, -0.014);
   bladeMesh.add(hilt, tsuba, edge, spine);
+
+  // Extra 3D Armory attachments toggled per WeaponShape
+  const plasmaExt = new THREE.Group();
+  const plasmaRail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.024, 1.12, 0.018),
+    accentMat,
+  );
+  plasmaRail.position.set(0, 0.72, 0.042);
+  const plasmaTip = new THREE.Mesh(
+    new THREE.ConeGeometry(0.034, 0.24, 4),
+    accentMat,
+  );
+  plasmaTip.position.set(0, 1.28, 0.012);
+  plasmaExt.add(plasmaRail, plasmaTip);
+  plasmaExt.visible = false;
+
+  const quantumExt = new THREE.Group();
+  const qBlade = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.085, 0),
+    accentMat,
+  );
+  qBlade.scale.set(0.32, 6.4, 1.15);
+  qBlade.position.set(0, 0.72, 0.01);
+  const qRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.095, 0.012, 6, 18),
+    accentMat,
+  );
+  qRing.rotation.x = Math.PI / 2;
+  qRing.position.set(0, 0.24, 0);
+  quantumExt.add(qBlade, qRing);
+  quantumExt.visible = false;
+
+  const solarExt = new THREE.Group();
+  const sHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.14, 0.016, 8, 22),
+    goldMat,
+  );
+  sHalo.position.set(0, 0.17, 0);
+  const sCore = new THREE.Mesh(
+    new THREE.BoxGeometry(0.024, 1.16, 0.072),
+    accentMat,
+  );
+  sCore.position.set(0, 0.74, 0.01);
+  solarExt.add(sHalo, sCore);
+  solarExt.visible = false;
+
+  const scytheExt = new THREE.Group();
+  const scPole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 1.32, 8),
+    steelMat,
+  );
+  scPole.position.set(0, 0.68, 0);
+  const scCrescent = new THREE.Mesh(
+    new THREE.TorusGeometry(0.34, 0.032, 6, 20, Math.PI * 0.92),
+    accentMat,
+  );
+  scCrescent.position.set(0, 1.24, 0.26);
+  scCrescent.rotation.set(0, Math.PI / 2, -Math.PI * 0.18);
+  scytheExt.add(scPole, scCrescent);
+  scytheExt.visible = false;
+
+  const prismExt = new THREE.Group();
+  const pBladeA = new THREE.Mesh(
+    new THREE.BoxGeometry(0.018, 1.18, 0.056),
+    accentMat,
+  );
+  pBladeA.position.set(-0.028, 0.75, 0.015);
+  const pBladeB = new THREE.Mesh(
+    new THREE.BoxGeometry(0.018, 1.18, 0.056),
+    accentMat,
+  );
+  pBladeB.position.set(0.028, 0.75, 0.015);
+  const pGem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.075, 0),
+    goldMat,
+  );
+  pGem.position.set(0, 0.22, 0.04);
+  prismExt.add(pBladeA, pBladeB, pGem);
+  prismExt.visible = false;
+
+  bladeMesh.add(plasmaExt, quantumExt, solarExt, scytheExt, prismExt);
 
   // 1: Photon Bow
   const bowMesh = new THREE.Group();
@@ -136,15 +222,31 @@ function buildWeaponSet(accentColor: number): {
   weaponGroup.add(bladeMesh, bowMesh, gauntletMesh);
 
   const setMode = (mode: 0 | 1 | 2) => {
+    activeMode = mode;
     bladeMesh.visible = mode === 0;
     bowMesh.visible = mode === 1;
     gauntletMesh.visible = mode === 2;
-    const colors = [0x00f5d4, 0xffc300, 0xff2a6d];
-    accentMat.color.setHex(colors[mode]);
-    accentMat.emissive.setHex(colors[mode]);
+    const col = mode === 0 ? bladeSkinColor : mode === 1 ? 0xffc300 : 0xff2a6d;
+    accentMat.color.setHex(col);
+    accentMat.emissive.setHex(col);
   };
 
-  return { weaponGroup, setMode };
+  const setSkin = (shape: WeaponShape, colorHex: number) => {
+    bladeSkinColor = colorHex;
+    edge.visible = shape === "katana" || shape === "plasma";
+    spine.visible = shape === "katana" || shape === "plasma" || shape === "solar";
+    plasmaExt.visible = shape === "plasma";
+    quantumExt.visible = shape === "quantum";
+    solarExt.visible = shape === "solar";
+    scytheExt.visible = shape === "scythe";
+    prismExt.visible = shape === "prism";
+    if (activeMode === 0) {
+      accentMat.color.setHex(colorHex);
+      accentMat.emissive.setHex(colorHex);
+    }
+  };
+
+  return { weaponGroup, setMode, setSkin };
 }
 
 export function createCharacterRig(
@@ -182,7 +284,7 @@ export function createCharacterRig(
   auraRing.position.y = 0.03;
   root.add(auraRing);
 
-  const { weaponGroup, setMode } = buildWeaponSet(cfg.accent);
+  const { weaponGroup, setMode, setSkin } = buildWeaponSet(cfg.accent);
   let activeVrm: VRM | null = null;
   let activeMixer: THREE.AnimationMixer | null = null;
   let glbActions: {
@@ -531,6 +633,7 @@ export function createCharacterRig(
     weaponGroup,
     auraRing,
     setWeaponMode,
+    setWeaponSkin: setSkin,
     setAuraColor,
     loadCustomModel: loadModelUrl,
     updateAnim,

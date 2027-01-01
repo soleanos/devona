@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BossChapter, HEROES, HeroConfig, SIMPLE_MOVES } from "../game/data";
-import { CombatPassives, ConsumableId } from "../game/systems";
+import { CombatPassives, ConsumableId, WeaponShape } from "../game/systems";
 import { CharacterRig, createCharacterRig } from "../world/character";
 import { SoundEngine } from "../audio/sound";
 import {
@@ -154,6 +154,10 @@ export class CombatArena {
   private vfxList: ActiveVfx[] = [];
   private hazards: GroundHazard[] = [];
   private hazardCooldown = 2.4;
+  private burnTimer = 0;
+  private burnTickAccum = 0;
+  private phase2Triggered = false;
+  private singularityClones: THREE.Object3D[] = [];
 
   public onFloatingPop?: (pop: FloatingPop) => void;
   public onCutIn?: (label: string, colorHex: string, portraitUrl?: string) => void;
@@ -169,6 +173,7 @@ export class CombatArena {
     passives?: CombatPassives,
     carryHp?: number,
     auraHex?: number,
+    weaponSkin?: { shape: WeaponShape; colorHex: number },
   ) {
     this.heroConfig = heroConfig;
     this.chapter = chapter;
@@ -194,6 +199,8 @@ export class CombatArena {
       ultGainMult: 1,
       companionPowerMult: 1,
       creditMult: 1,
+      burnDps: 0,
+      weaponLifesteal: 0,
     };
     this.squadAllies = HEROES.filter((h) => h.id !== heroConfig.id);
     this.companionConfig = this.squadAllies[0] ?? heroConfig;
@@ -310,11 +317,14 @@ export class CombatArena {
       this.shards.push(shard);
     }
 
-    // Hero VRM/GLB Rig + Custom 3D Aura
+    // Hero VRM/GLB Rig + Custom 3D Aura & Armory Weapon
     this.hero = createCharacterRig(heroConfig.preset, false, customModelUrl);
     this.hero.root.position.copy(this.heroPos);
     this.hero.root.rotation.y = this.heroYaw;
     if (auraHex !== undefined) this.hero.setAuraColor(auraHex);
+    if (weaponSkin) {
+      this.hero.setWeaponSkin(weaponSkin.shape, weaponSkin.colorHex);
+    }
     this.group.add(this.hero.root);
 
     // Live 3D AI Companion fighting alongside the hero in the Rift!
@@ -324,7 +334,7 @@ export class CombatArena {
     this.companionRig.setAuraColor(this.companionConfig.accentColor);
     this.group.add(this.companionRig.root);
 
-    // Towering 3D Cyber-Hydra / Cyber-Dragon Boss
+    // Towering 3D Cyber-Hydra / Cyber-Dragon / Singularity Architect Boss
     this.bossRoot.position.copy(this.bossBasePos);
     this.group.add(this.bossRoot);
 
@@ -337,10 +347,10 @@ export class CombatArena {
     });
 
     if (chapter.hasRotatingLasers) {
-      // Dramatic glowing 3D Cyber-Dragon wings for Donjon 4 / High Boss Rush!
+      // Dramatic glowing 3D Cyber-Dragon wings for Donjon 4+ / High Boss Rush!
       const wingMat = new THREE.MeshStandardMaterial({
-        color: 0xc084fc,
-        emissive: 0x9333ea,
+        color: chapter.hasSingularityMeteors ? 0xffc300 : 0xc084fc,
+        emissive: chapter.hasSingularityMeteors ? 0xf59e0b : 0x9333ea,
         emissiveIntensity: 1.5,
         roughness: 0.2,
         metalness: 0.7,
@@ -358,6 +368,41 @@ export class CombatArena {
           this.dragonWings.push(wing);
         }
       });
+    }
+
+    if (chapter.hasSingularityMeteors) {
+      // Architecte Zéro · Singularité: 3 orbiting Holographic Clones + Celestial Crown!
+      const crown = new THREE.Mesh(
+        new THREE.TorusGeometry(2.8, 0.1, 8, 36),
+        new THREE.MeshBasicMaterial({
+          color: 0xffc300,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      );
+      crown.rotation.x = Math.PI / 2.2;
+      crown.position.y = 4.6;
+      this.bossRoot.add(crown);
+      this.singularityClones.push(crown);
+
+      const cloneMat = new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xc084fc,
+        emissiveIntensity: 1.8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.82,
+      });
+      for (let c = 0; c < 3; c++) {
+        const clone = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.72, 1),
+          cloneMat,
+        );
+        const a = (c / 3) * Math.PI * 2;
+        clone.position.set(Math.cos(a) * 4.4, 2.8, Math.sin(a) * 4.4);
+        this.bossRoot.add(clone);
+        this.singularityClones.push(clone);
+      }
     }
     const hydraTex = createHydraArmorTexture();
     const darkArmorMat = new THREE.MeshStandardMaterial({
@@ -870,6 +915,14 @@ export class CombatArena {
           this.maxHp,
           this.hp + this.passives.lifestealOnFinisher,
         );
+      } else if (isCrit && this.passives.weaponLifesteal > 0) {
+        this.hp = Math.min(
+          this.maxHp,
+          this.hp + this.passives.weaponLifesteal,
+        );
+      }
+      if (this.passives.burnDps > 0) {
+        this.burnTimer = 4.2;
       }
       this.combo++;
       this.comboDecayTimer = 3.5;
@@ -1089,13 +1142,76 @@ export class CombatArena {
   /**
    * Spawns telegraphed 3D glowing crimson danger zones on the arena floor for the player to Dodge!
    */
+  private spawnSingularityMeteors(count = 3) {
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.7;
+      const dist = i === 0 ? 0.5 : 3.0 + Math.random() * 2.5;
+      const tx = Math.max(
+        -9.5,
+        Math.min(9.5, this.heroPos.x + Math.cos(ang) * dist),
+      );
+      const tz = Math.max(
+        -9.5,
+        Math.min(9.5, this.heroPos.z + Math.sin(ang) * dist),
+      );
+      const radius = 2.55;
+      const g = new THREE.Group();
+      const border = new THREE.Mesh(
+        new THREE.RingGeometry(radius - 0.14, radius, 32),
+        new THREE.MeshBasicMaterial({
+          color: 0xc084fc,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+        }),
+      );
+      border.rotation.x = -Math.PI / 2;
+      border.position.set(tx, 0.08, tz);
+
+      const fill = new THREE.Mesh(
+        new THREE.CircleGeometry(radius, 32),
+        new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.34,
+        }),
+      );
+      fill.rotation.x = -Math.PI / 2;
+      fill.position.set(tx, 0.07, tz);
+      fill.scale.set(0.05, 0.05, 1);
+
+      g.add(border, fill);
+      this.group.add(g);
+      this.hazards.push({
+        kind: "circle",
+        mesh: g,
+        fillMesh: fill,
+        x: tx,
+        z: tz,
+        radius,
+        age: 0,
+        duration: 1.38 + i * 0.26,
+        resolved: false,
+      });
+    }
+    this.statusText =
+      "🌌 PLUIE DE MÉTÉORES SINGULARITÉ ! Esquive les cercles violets (SHIFT / 💨) !";
+  }
+
   private spawnBossHazard() {
     if (this.outcome !== "fighting" || this.staggerTimer > 0) return;
     this.bossAttackAnim = 0.55;
     const roll = Math.random();
     const hasLaser = Boolean(this.chapter.hasRotatingLasers);
+    const hasMeteors = Boolean(this.chapter.hasSingularityMeteors);
 
-    if (hasLaser && roll < 0.38) {
+    if (hasMeteors && roll < 0.3) {
+      this.spawnSingularityMeteors(this.phase2Triggered ? 4 : 3);
+      return;
+    }
+
+    if (hasLaser && roll < (hasMeteors ? 0.58 : 0.38)) {
       // Sweeping 360° Cyber-Dragon Laser Beam (JUMP over or PERFECT DODGE through!)
       const g = new THREE.Group();
       g.position.set(this.bossBasePos.x, 0.72, this.bossBasePos.z);
@@ -1566,6 +1682,60 @@ export class CombatArena {
         this.maxHp,
         this.hp + this.passives.styleRegenPerSec * dt,
       );
+    }
+
+    // Architecte Zéro · Singularité orbiting clones & Phase 2 transition at 50% HP!
+    if (this.singularityClones.length > 0) {
+      this.singularityClones[0].rotation.z = time * 1.15;
+      for (let i = 1; i < this.singularityClones.length; i++) {
+        const a = time * 1.35 + ((i - 1) / 3) * Math.PI * 2;
+        const c = this.singularityClones[i];
+        c.position.set(
+          Math.cos(a) * 4.4,
+          2.7 + Math.sin(time * 2.5 + i) * 0.45,
+          Math.sin(a) * 4.4,
+        );
+        c.rotation.y = -a;
+      }
+    }
+    if (
+      this.outcome === "fighting" &&
+      this.chapter.hasSingularityMeteors &&
+      !this.phase2Triggered &&
+      this.bossHp > 0 &&
+      this.bossHp <= this.bossMaxHp * 0.5
+    ) {
+      this.phase2Triggered = true;
+      this.shakeIntensity = 0.45;
+      this.onCutIn?.("PHASE 2 · SINGULARITÉ !", "#c084fc");
+      this.sound.ruptureBoom();
+      this.spawnSingularityMeteors(4);
+    }
+
+    // Armory / Persona Card Burn DOT tick
+    if (
+      this.outcome === "fighting" &&
+      this.burnTimer > 0 &&
+      this.passives.burnDps > 0 &&
+      this.bossHp > 0
+    ) {
+      this.burnTimer = Math.max(0, this.burnTimer - dt);
+      this.burnTickAccum += dt;
+      if (this.burnTickAccum >= 1.0) {
+        this.burnTickAccum -= 1.0;
+        const burnDmg = Math.round(this.passives.burnDps);
+        this.bossHp = Math.max(0, this.bossHp - burnDmg);
+        this.bossHitFlash = 0.1;
+        this.onFloatingPop?.({
+          text: `🔥 -${burnDmg}`,
+          subtext: "BRÛLURE",
+          color: "#fb923c",
+          big: false,
+          x: 0.5 + (Math.random() - 0.5) * 0.14,
+          y: 0.34,
+        });
+        this.checkBossStaggerAndVictory();
+      }
     }
 
     // Live 3D AI Companion (orbits Boss, attacks periodically, heals or staggers!)

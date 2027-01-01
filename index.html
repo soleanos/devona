@@ -390,17 +390,22 @@
           </div>
           <div class="carnet-tabs" role="tablist" aria-label="Sections du carnet">
             <button class="carnet-tab active" data-tab="courses" role="tab" aria-selected="true" type="button">📚 Cours</button>
-            <button class="carnet-tab" data-tab="talents" role="tab" aria-selected="false" type="button">⚡ Talents</button>
+            <button class="carnet-tab" data-tab="talents" role="tab" aria-selected="false" type="button">⚡ Build</button>
             <button class="carnet-tab" data-tab="quests" role="tab" aria-selected="false" type="button">📋 Quêtes</button>
-            <button class="carnet-tab" data-tab="shop" role="tab" aria-selected="false" type="button">🛒 Boutique</button>
+            <button class="carnet-tab" data-tab="shop" role="tab" aria-selected="false" type="button">⚔️ Forge</button>
             <button class="carnet-tab" data-tab="confidants" role="tab" aria-selected="false" type="button">🤝 Liens</button>
             <button class="carnet-tab" data-tab="trophies" role="tab" aria-selected="false" type="button">🏆 Succès</button>
           </div>
           <div id="carnet-pane-courses" class="carnet-pane">
+            <div id="dev-rank-card" class="dev-rank-card"></div>
             <div class="course-quick-banners">
               <button id="btn-open-sandbox-from-carnet" class="sandbox-banner-btn" type="button">
-                <span>💻 <strong>MINI-IDE SANDBOX JS</strong> — Écris du vrai code &amp; lance les tests (+XP &amp; ¥)</span>
-                <span class="chrono-best-tag" id="carnet-sandbox-count">0 / 6 défis</span>
+                <span>💻 <strong>MINI-IDE SANDBOX JS</strong> — 12 défis Algo, SQL, Regex &amp; Stack (+XP &amp; ¥)</span>
+                <span class="chrono-best-tag" id="carnet-sandbox-count">0 / 12 défis</span>
+              </button>
+              <button id="btn-open-debugrush-from-carnet" class="debugrush-banner-btn" type="button">
+                <span>🐛 <strong>DEBUG RUSH (60s)</strong> — Patche de vrais bugs sous pression avec Combo x5 !</span>
+                <span class="chrono-best-tag" id="carnet-debugrush-best">Record : 0 pts</span>
               </button>
               <button id="btn-open-chrono-from-carnet" class="chrono-banner-btn" type="button">
                 <span>⏱️ <strong>DÉFI CHRONO DEV (60s)</strong> — Quiz express dev · +ATQ &amp; Crédits ¥</span>
@@ -410,6 +415,11 @@
             <div id="notebook-list" class="notebook-list"></div>
           </div>
           <div id="carnet-pane-talents" class="carnet-pane hidden">
+            <div class="build-subtabs" role="tablist" aria-label="Sous-sections Build">
+              <button class="build-subtab active" data-subtab="tree" type="button">⚡ Talents</button>
+              <button class="build-subtab" data-subtab="cards" type="button">🃏 Esprits Dev</button>
+              <button class="build-subtab" data-subtab="style" type="button">🐾 Drone &amp; Style</button>
+            </div>
             <div id="talents-content" class="talents-content"></div>
           </div>
           <div id="carnet-pane-quests" class="carnet-pane hidden">
@@ -441,12 +451,12 @@
             <button class="map-loc" data-zone="plaza" type="button">
               <span class="loc-tag cyan">ACTION 3D</span>
               <strong>🏛️ PLACE CENTRALE</strong>
-              <small>Cristal (3 Défis), Boutique Tech &amp; Allié</small>
+              <small>Cristal (3 Défis), Armurerie, Événements &amp; Orbes</small>
             </button>
             <button class="map-loc" data-zone="school" type="button">
               <span class="loc-tag sky">CODE REVIEW</span>
               <strong>🏫 L'ÉCOLE</strong>
-              <small>10 PRs de dev, Défi Chrono &amp; Strategia</small>
+              <small>10 PRs, Debug Rush, Chrono &amp; Strategia</small>
             </button>
             <button class="map-loc" data-zone="hideout" type="button">
               <span class="loc-tag gold">SOCIAL</span>
@@ -456,27 +466,37 @@
             <button class="map-loc" data-zone="rooftop" type="button">
               <span class="loc-tag violet">OBSERVATOIRE</span>
               <strong>🔭 TOIT-OBSERVATOIRE</strong>
-              <small>Sandbox JS Live, Mode Photo 3D &amp; Jukebox</small>
+              <small>Sandbox JS (12 Défis), Mode Photo 3D &amp; Jukebox</small>
             </button>
             <button class="map-loc map-dungeon" id="map-go-dungeon" type="button">
               <span class="loc-tag crimson">BOSS 3D</span>
               <strong>🔥 INFILTRER LE DONJON</strong>
               <small id="map-dungeon-sub">Affronter l'Hydre Polymorphe !</small>
             </button>
+            <button class="map-loc map-tower-quick" id="map-go-tower" type="button">
+              <span class="loc-tag violet">TOUR INFINIE</span>
+              <strong>🗼 TOUR DE LA FAILLE</strong>
+              <small id="map-tower-sub">Étages infinis &amp; Classement · Record : Ét.0</small>
+            </button>
             <button class="map-loc map-rush-quick" id="map-go-rush" type="button">
-              <span class="loc-tag crimson">INFINI</span>
+              <span class="loc-tag crimson">BOSS RUSH</span>
               <strong>👑 MODE BOSS RUSH</strong>
               <small id="map-rush-sub">Vagues de Boss infinies · Record : 0</small>
             </button>
             <button class="map-loc map-shop-quick" id="map-open-shop" type="button">
-              <span class="loc-tag gold">BOUTIQUE</span>
-              <strong>🛒 BOUTIQUE TECH &amp; PUCES</strong>
-              <small id="map-shop-sub">Sérums, Expresso ATB &amp; Puces Cyber</small>
+              <span class="loc-tag gold">ARMURERIE</span>
+              <strong>⚔️ ARMURERIE &amp; BOUTIQUE</strong>
+              <small id="map-shop-sub">6 Armes 3D, Sérums &amp; Puces Cyber</small>
             </button>
             <button class="map-loc map-photo-quick" id="map-open-photo" type="button">
               <span class="loc-tag cyan">STUDIO 3D</span>
               <strong>📸 MODE PHOTO 3D</strong>
               <small>Caméra libre, poses du héros &amp; capture PNG</small>
+            </button>
+            <button class="map-loc map-event-quick" id="map-open-event" type="button">
+              <span class="loc-tag crimson">ÉVÉNEMENT</span>
+              <strong>🎲 ÉVÉNEMENT CAMPUS</strong>
+              <small id="map-event-sub">Dialogue Persona à 3 choix (Cartes, XP, ATQ)</small>
             </button>
           </div>
         </div>
@@ -584,6 +604,66 @@
               <button id="btn-chrono-claim" class="cta-primary" type="button">RÉCUPÉRER LES BONUS →</button>
               <button id="btn-chrono-retry" class="cta-secondary" type="button">REJOUER 🔁</button>
             </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Native <dialog> for 60s Debug Rush Mini-Game -->
+      <dialog id="debugrush-dialog" class="game-dialog" closedby="any" aria-labelledby="dr-title">
+        <div class="dialog-shell chrono-shell">
+          <div class="map-header">
+            <div>
+              <div class="result-kicker">🐛 DEBUG RUSH · PATCHS SOUS PRESSION</div>
+              <h1 id="dr-title" class="dialog-h1">CHASSE AUX BUGS 60s</h1>
+            </div>
+            <button id="btn-dr-close" class="modal-close-btn" type="button" aria-label="Fermer Debug Rush">✕</button>
+          </div>
+          <div class="chrono-stats-bar">
+            <div class="tr-stat"><small>TEMPS</small><strong id="dr-timer">60.0s</strong></div>
+            <div class="tr-stat"><small>SCORE</small><strong id="dr-score">0</strong></div>
+            <div class="tr-stat"><small>COMBO</small><strong id="dr-combo">x1</strong></div>
+            <div class="tr-stat"><small>PATCHÉS</small><strong id="dr-count">0</strong></div>
+          </div>
+          <div id="dr-play-area">
+            <span class="lesson-badge" id="dr-tag">JS · COMPARAISON</span>
+            <p class="chrono-question" id="dr-bug-title"></p>
+            <pre id="dr-snippet" class="dr-snippet"></pre>
+            <div id="dr-choices" class="chrono-choices"></div>
+            <div id="dr-feedback" class="review-hint-bar hidden"></div>
+          </div>
+          <div id="dr-result-area" class="quiz-feedback hidden">
+            <strong id="dr-res-title">🐛 DEBUG RUSH TERMINÉ !</strong>
+            <p id="dr-res-desc"></p>
+            <div class="result-actions">
+              <button id="btn-dr-claim" class="cta-primary" type="button">RÉCUPÉRER LES BONUS →</button>
+              <button id="btn-dr-retry" class="cta-secondary" type="button">REJOUER 🔁</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Native <dialog> for Persona-Style Multi-Choice Campus Events -->
+      <dialog id="event-dialog" class="game-dialog" closedby="any" aria-labelledby="ev-title">
+        <div class="dialog-shell conf-shell">
+          <div class="map-header">
+            <div class="conf-head">
+              <img id="ev-portrait" src="assets/art/p3.webp" alt="" />
+              <div>
+                <div class="result-kicker" id="ev-tag">ÉVÉNEMENT CAMPUS</div>
+                <h1 id="ev-title" class="dialog-h1">Événement</h1>
+              </div>
+            </div>
+            <button id="btn-ev-close" class="modal-close-btn" type="button" aria-label="Fermer l'événement">✕</button>
+          </div>
+          <div class="conf-scene-title" id="ev-speaker">Prof. Strategia</div>
+          <p class="conf-prompt" id="ev-prompt"></p>
+          <div id="ev-choices" class="conf-choices"></div>
+          <div id="ev-outcome" class="conf-outcome hidden">
+            <p id="ev-outcome-text"></p>
+            <div class="conf-passive-box" id="ev-rewards-box"></div>
+            <button id="btn-ev-claim" class="cta-primary" type="button">
+              VALIDER L'ÉVÉNEMENT →
+            </button>
           </div>
         </div>
       </dialog>

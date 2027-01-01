@@ -189,6 +189,192 @@ export const SANDBOX_CHALLENGES: SandboxChallenge[] = [
       { label: 'parseQuery("")', args: [""], expected: {} },
     ],
   },
+  {
+    id: "sb-regex-handle",
+    tag: "REGEX · VALIDATION",
+    title: "Défi #7 · Valider un pseudo Agent Devona",
+    fnName: "validerIdentifiant",
+    briefing:
+      "Écris validerIdentifiant(tag) qui retourne true si tag commence par une lettre, contient uniquement lettres/chiffres/_/- et fait entre 3 et 16 caractères.",
+    starterCode: `function validerIdentifiant(tag) {
+  // Lettre au début, puis lettres/chiffres/_/-, longueur 3 à 16
+  return false;
+}`,
+    hint: "Utilise une RegExp ancrée : /^[a-zA-Z][a-zA-Z0-9_-]{2,15}$/.test(tag).",
+    solutionCode: `function validerIdentifiant(tag) {
+  return /^[a-zA-Z][a-zA-Z0-9_-]{2,15}$/.test(tag);
+}`,
+    rewardXp: 130,
+    rewardCredits: 250,
+    rewardAtk: 12,
+    tests: [
+      { label: 'validerIdentifiant("Kai_07")', args: ["Kai_07"], expected: true },
+      { label: 'validerIdentifiant("99bot")', args: ["99bot"], expected: false },
+      { label: 'validerIdentifiant("ab")', args: ["ab"], expected: false },
+    ],
+  },
+  {
+    id: "sb-anagram",
+    tag: "ALGO · STRINGS",
+    title: "Défi #8 · Détecteur d'Anagrammes",
+    fnName: "sontAnagrammes",
+    briefing:
+      "Écris sontAnagrammes(a, b) qui vérifie si deux chaînes contiennent exactement les mêmes lettres (ignore les espaces et majuscules).",
+    starterCode: `function sontAnagrammes(a, b) {
+  // Ex: "Niche" et "Chien" -> true
+  return false;
+}`,
+    hint: "Normalise chaque chaîne (toLowerCase, retire les espaces, split, sort, join) et compare !",
+    solutionCode: `function sontAnagrammes(a, b) {
+  const norm = (s) => s.toLowerCase().replace(/\\s+/g, "").split("").sort().join("");
+  return norm(a) === norm(b);
+}`,
+    rewardXp: 135,
+    rewardCredits: 260,
+    rewardAtk: 13,
+    tests: [
+      { label: 'sontAnagrammes("Niche", "Chien")', args: ["Niche", "Chien"], expected: true },
+      { label: 'sontAnagrammes("Astronomer", "Moon starer")', args: ["Astronomer", "Moon starer"], expected: true },
+      { label: 'sontAnagrammes("Code", "Mode")', args: ["Code", "Mode"], expected: false },
+    ],
+  },
+  {
+    id: "sb-brackets",
+    tag: "PILE · STACK",
+    title: "Défi #9 · Parenthèses & Accolades équilibrées",
+    fnName: "parenthesesValides",
+    briefing:
+      "Écris parenthesesValides(str) qui vérifie que tous les symboles (), [] et {} d'une expression sont correctement ouverts et fermés dans le bon ordre.",
+    starterCode: `function parenthesesValides(str) {
+  // Ex: "({[]})" -> true, "([)]" -> false
+  return false;
+}`,
+    hint: "Empile chaque ouvrant dans un tableau stack ; sur un fermant, vérifie que stack.pop() correspond.",
+    solutionCode: `function parenthesesValides(str) {
+  const stack = [];
+  const pairs = { ")": "(", "]": "[", "}": "{" };
+  for (const ch of str) {
+    if ("([{".includes(ch)) stack.push(ch);
+    else if (ch in pairs && stack.pop() !== pairs[ch]) return false;
+  }
+  return stack.length === 0;
+}`,
+    rewardXp: 150,
+    rewardCredits: 290,
+    rewardAtk: 15,
+    tests: [
+      { label: 'parenthesesValides("({[]})")', args: ["({[]})"], expected: true },
+      { label: 'parenthesesValides("([)]")', args: ["([)]"], expected: false },
+      { label: 'parenthesesValides("fn(a[0])")', args: ["fn(a[0])"], expected: true },
+    ],
+  },
+  {
+    id: "sb-sql-filter",
+    tag: "SQL · PIPELINE",
+    title: "Défi #10 · Requête Top 3 Agents (WHERE + ORDER BY)",
+    fnName: "filtrerJoueurs",
+    briefing:
+      "Simule une requête SQL : filtre les joueurs avec niveau >= minNiv, trie par score décroissant, garde le Top 3 et retourne leurs noms.",
+    starterCode: `function filtrerJoueurs(rows, minNiv) {
+  // rows = [{ nom, niveau, score }, ...] -> tableau des 3 meilleurs noms
+  return [];
+}`,
+    hint: "Chaîne .filter(r => r.niveau >= minNiv).sort((a,b) => b.score - a.score).slice(0, 3).map(r => r.nom).",
+    solutionCode: `function filtrerJoueurs(rows, minNiv) {
+  return rows
+    .filter((r) => r.niveau >= minNiv)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((r) => r.nom);
+}`,
+    rewardXp: 155,
+    rewardCredits: 300,
+    rewardAtk: 15,
+    tests: [
+      {
+        label: "filtrerJoueurs(4 agents, minNiv=5)",
+        args: [
+          [
+            { nom: "Kai", niveau: 8, score: 420 },
+            { nom: "Nox", niveau: 3, score: 900 },
+            { nom: "Mina", niveau: 6, score: 510 },
+            { nom: "Soren", niveau: 5, score: 310 },
+          ],
+          5,
+        ],
+        expected: ["Mina", "Kai", "Soren"],
+      },
+      {
+        label: "filtrerJoueurs(aucun >= 10)",
+        args: [[{ nom: "Kai", niveau: 4, score: 100 }], 10],
+        expected: [],
+      },
+    ],
+  },
+  {
+    id: "sb-chunk",
+    tag: "STRUCTURES · BATCH",
+    title: "Défi #11 · Découper une liste en paquets (Chunk)",
+    fnName: "decouperPaquets",
+    briefing:
+      "Écris decouperPaquets(arr, taille) qui découpe un tableau en sous-tableaux de longueur maximale taille (taille >= 1).",
+    starterCode: `function decouperPaquets(arr, taille) {
+  // Ex: decouperPaquets([1,2,3,4,5], 2) -> [[1,2],[3,4],[5]]
+  return [];
+}`,
+    hint: "Fais une boucle for (let i = 0; i < arr.length; i += taille) avec arr.slice(i, i + taille).",
+    solutionCode: `function decouperPaquets(arr, taille) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += taille) {
+    out.push(arr.slice(i, i + taille));
+  }
+  return out;
+}`,
+    rewardXp: 145,
+    rewardCredits: 280,
+    rewardAtk: 14,
+    tests: [
+      { label: "decouperPaquets([1,2,3,4,5], 2)", args: [[1, 2, 3, 4, 5], 2], expected: [[1, 2], [3, 4], [5]] },
+      { label: "decouperPaquets(['a','b','c'], 3)", args: [["a", "b", "c"], 3], expected: [["a", "b", "c"]] },
+      { label: "decouperPaquets([], 2)", args: [[], 2], expected: [] },
+    ],
+  },
+  {
+    id: "sb-top-freq",
+    tag: "ALGO AVANCÉ · MAP",
+    title: "Défi #12 · Élément le plus fréquent",
+    fnName: "topElement",
+    briefing:
+      "Écris topElement(arr) qui retourne l'élément apparaissant le plus souvent dans arr (ou null si le tableau est vide).",
+    starterCode: `function topElement(arr) {
+  // Ex: ["ts", "rust", "ts", "sql"] -> "ts"
+  return null;
+}`,
+    hint: "Utilise une Map pour compter les occurrences tout en mémorisant le meilleur élément rencontré.",
+    solutionCode: `function topElement(arr) {
+  if (arr.length === 0) return null;
+  const counts = new Map();
+  let best = arr[0];
+  let bestCount = 0;
+  for (const item of arr) {
+    const c = (counts.get(item) || 0) + 1;
+    counts.set(item, c);
+    if (c > bestCount) {
+      bestCount = c;
+      best = item;
+    }
+  }
+  return best;
+}`,
+    rewardXp: 165,
+    rewardCredits: 320,
+    rewardAtk: 16,
+    tests: [
+      { label: 'topElement(["ts","rust","ts","sql"])', args: [["ts", "rust", "ts", "sql"]], expected: "ts" },
+      { label: "topElement([7, 3, 3, 3, 7])", args: [[7, 3, 3, 3, 7]], expected: 3 },
+      { label: "topElement([])", args: [[]], expected: null },
+    ],
+  },
 ];
 
 function deepEqual(a: unknown, b: unknown): boolean {

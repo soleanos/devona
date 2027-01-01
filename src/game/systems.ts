@@ -111,6 +111,131 @@ export interface ChronoQuestion {
   why: string;
 }
 
+export type WeaponId =
+  | "katana-cyber"
+  | "katana-plasma"
+  | "blade-quantum"
+  | "saber-solar"
+  | "scythe-void"
+  | "twin-prism";
+
+export type WeaponShape = "katana" | "plasma" | "quantum" | "solar" | "scythe" | "prism";
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  icon: string;
+  shape: WeaponShape;
+  price: number;
+  colorHex: number;
+  cssHex: string;
+  desc: string;
+  bonusAtk: number;
+  critBonus: number;
+  atbRateMult: number;
+  burnDps: number;
+  lifestealOnCrit: number;
+  staggerBonusMult: number;
+}
+
+export type CardRarity = "COMMUN" | "RARE" | "ÉPIQUE" | "LÉGENDAIRE";
+
+export type PersonaCardId =
+  | "spirit-ts"
+  | "spirit-rust"
+  | "spirit-async"
+  | "spirit-docker"
+  | "spirit-git"
+  | "spirit-sql"
+  | "spirit-wasm"
+  | "spirit-k8s"
+  | "spirit-regex"
+  | "spirit-singularity";
+
+export interface PersonaCardDef {
+  id: PersonaCardId;
+  name: string;
+  arcana: string;
+  icon: string;
+  rarity: CardRarity;
+  cssHex: string;
+  desc: string;
+  fusionOnly?: boolean;
+  bonusAtk?: number;
+  bonusHp?: number;
+  damageReduce?: number;
+  critBonus?: number;
+  atbRateMult?: number;
+  dodgeWindowMult?: number;
+  allOutDamageMult?: number;
+  creditMult?: number;
+  ultGainMult?: number;
+  ultDamageMult?: number;
+  staggerBonusMult?: number;
+  companionPowerMult?: number;
+  styleRegenPerSec?: number;
+  burnDps?: number;
+}
+
+export type DroneStyleId = "cyber-cat" | "holo-owl" | "cubo-bot";
+
+export interface DroneDef {
+  id: DroneStyleId;
+  name: string;
+  icon: string;
+  colorHex: number;
+  cssHex: string;
+  desc: string;
+}
+
+export interface CampusEventChoice {
+  label: string;
+  outcome: string;
+  deltaXp: number;
+  deltaCredits: number;
+  deltaAtk: number;
+  deltaHp: number;
+  grantPotion?: boolean;
+  grantCardPack?: boolean;
+}
+
+export interface CampusEventDef {
+  id: string;
+  tag: string;
+  speaker: string;
+  portrait: string;
+  title: string;
+  prompt: string;
+  choices: [CampusEventChoice, CampusEventChoice, CampusEventChoice];
+}
+
+export interface DebugRushBug {
+  id: string;
+  tag: string;
+  title: string;
+  snippet: string;
+  choices: [string, string, string];
+  correctIdx: number;
+  why: string;
+}
+
+export interface TowerRunRecord {
+  floor: number;
+  hero: string;
+  weapon: string;
+  date: string;
+}
+
+export interface DevRankInfo {
+  title: string;
+  tier: string;
+  icon: string;
+  cssHex: string;
+  points: number;
+  nextPoints: number;
+  nextTitle: string;
+}
+
 export interface CombatPassives {
   atbCost: number;
   atbRateMult: number;
@@ -132,6 +257,8 @@ export interface CombatPassives {
   ultGainMult: number;
   companionPowerMult: number;
   creditMult: number;
+  burnDps: number;
+  weaponLifesteal: number;
 }
 
 export interface SaveDataV1 {
@@ -148,6 +275,13 @@ export interface SaveDataV1 {
   talentPoints: number;
   unlockedTalents: string[];
   auraPresetId: string;
+  droneStyle: DroneStyleId;
+  ownedWeapons: WeaponId[];
+  equippedWeapon: WeaponId;
+  ownedCards: PersonaCardId[];
+  cardRanks: Partial<Record<PersonaCardId, number>>;
+  equippedCards: PersonaCardId[];
+  campusEventDay: number;
   bonusAtk: number;
   bonusMaxHp: number;
   bugsFixedTotal: number;
@@ -163,6 +297,7 @@ export interface SaveDataV1 {
   ownedChips: ChipId[];
   equippedChip: ChipId | null;
   unlockedTrophies: string[];
+  towerLeaderboard: TowerRunRecord[];
   stats: {
     bossesDefeated: number;
     perfectDodges: number;
@@ -170,6 +305,9 @@ export interface SaveDataV1 {
     bestTrainingRank: string;
     bossRushBestWave: number;
     chronoBestScore: number;
+    debugRushBestScore: number;
+    towerBestFloor: number;
+    orbsCollected: number;
   };
 }
 
@@ -771,7 +909,714 @@ export const TROPHIES: TrophyDef[] = [
     desc: "Capturer une photo souvenir depuis le Mode Photo 3D.",
     rewardCredits: 100,
   },
+  {
+    id: "neon_armorer",
+    icon: "⚔️",
+    name: "Armurier Néon",
+    desc: "Forger et équiper une arme 3D à l'Armurerie.",
+    rewardCredits: 160,
+  },
+  {
+    id: "persona_summoner",
+    icon: "🃏",
+    name: "Invocateur d'Esprits",
+    desc: "Ouvrir un Booster ou fusionner une Carte Esprit Dev.",
+    rewardCredits: 180,
+  },
+  {
+    id: "tower_climber",
+    icon: "🗼",
+    name: "Conquérant de la Tour",
+    desc: "Atteindre au moins l'Étage 3 dans la Tour Infinie de la Faille.",
+    rewardCredits: 280,
+  },
+  {
+    id: "architect_s_plus",
+    icon: "🌌",
+    name: "Maître de la Singularité",
+    desc: "Vaincre l'Architecte Zéro (Donjon 5) ou atteindre le rang Staff Dev.",
+    rewardCredits: 350,
+  },
 ];
+
+export const WEAPONS: WeaponDef[] = [
+  {
+    id: "katana-cyber",
+    name: "Katana Cyber-01",
+    icon: "🗡️",
+    shape: "katana",
+    price: 0,
+    colorHex: 0x00f5d4,
+    cssHex: "#00f5d4",
+    desc: "Lame standard équilibrée de l'Académie DEVONA.",
+    bonusAtk: 0,
+    critBonus: 0,
+    atbRateMult: 1,
+    burnDps: 0,
+    lifestealOnCrit: 0,
+    staggerBonusMult: 1,
+  },
+  {
+    id: "katana-plasma",
+    name: "Katana Plasma Rouge",
+    icon: "🔥",
+    shape: "plasma",
+    price: 350,
+    colorHex: 0xff2a6d,
+    cssHex: "#ff2a6d",
+    desc: "+14 ATQ · Inflige Brûlure Plasma (8 dégâts/sec sur le Boss).",
+    bonusAtk: 14,
+    critBonus: 0.05,
+    atbRateMult: 1,
+    burnDps: 8,
+    lifestealOnCrit: 0,
+    staggerBonusMult: 1,
+  },
+  {
+    id: "blade-quantum",
+    name: "Lame Quantique",
+    icon: "⚡",
+    shape: "quantum",
+    price: 480,
+    colorHex: 0xc084fc,
+    cssHex: "#c084fc",
+    desc: "+18 ATQ · +25% vitesse de charge ATB & +12% Critique.",
+    bonusAtk: 18,
+    critBonus: 0.12,
+    atbRateMult: 1.25,
+    burnDps: 0,
+    lifestealOnCrit: 0,
+    staggerBonusMult: 1,
+  },
+  {
+    id: "saber-solar",
+    name: "Sabre Solaire",
+    icon: "☀️",
+    shape: "solar",
+    price: 560,
+    colorHex: 0xffc300,
+    cssHex: "#ffc300",
+    desc: "+22 ATQ · Siphon Solaire (+6 PV à chaque Critique ou Finisher).",
+    bonusAtk: 22,
+    critBonus: 0.1,
+    atbRateMult: 1,
+    burnDps: 0,
+    lifestealOnCrit: 6,
+    staggerBonusMult: 1.1,
+  },
+  {
+    id: "scythe-void",
+    name: "Faux du Néant",
+    icon: "🌙",
+    shape: "scythe",
+    price: 680,
+    colorHex: 0xa855f7,
+    cssHex: "#a855f7",
+    desc: "+28 ATQ · +25% dégâts sur Boss en Choc & +15% Critique.",
+    bonusAtk: 28,
+    critBonus: 0.15,
+    atbRateMult: 1.05,
+    burnDps: 0,
+    lifestealOnCrit: 0,
+    staggerBonusMult: 1.25,
+  },
+  {
+    id: "twin-prism",
+    name: "Lame Prisme Oméga",
+    icon: "🌈",
+    shape: "prism",
+    price: 850,
+    colorHex: 0x22c55e,
+    cssHex: "#22c55e",
+    desc: "+35 ATQ · +20% Crit, Brûlure +10/s et +6 PV par Finisher !",
+    bonusAtk: 35,
+    critBonus: 0.2,
+    atbRateMult: 1.18,
+    burnDps: 10,
+    lifestealOnCrit: 6,
+    staggerBonusMult: 1.2,
+  },
+];
+
+export const CARD_PACK_PRICE = 220;
+export const FUSION_PRICE = 300;
+
+export const PERSONA_CARDS: PersonaCardDef[] = [
+  {
+    id: "spirit-ts",
+    name: "Architecte TypeScript",
+    arcana: "I · LE MAGE",
+    icon: "📘",
+    rarity: "RARE",
+    cssHex: "#38bdf8",
+    desc: "+10 ATQ & +8% Critique sur toutes les attaques.",
+    bonusAtk: 10,
+    critBonus: 0.08,
+  },
+  {
+    id: "spirit-docker",
+    name: "Titan Docker",
+    arcana: "IV · L'EMPEREUR",
+    icon: "🐳",
+    rarity: "COMMUN",
+    cssHex: "#60a5fa",
+    desc: "+35 PV Max & +15% dégâts sur l'Assaut Général.",
+    bonusHp: 35,
+    allOutDamageMult: 1.15,
+  },
+  {
+    id: "spirit-git",
+    name: "Chronomancien Git",
+    arcana: "X · LA ROUE",
+    icon: "🌿",
+    rarity: "COMMUN",
+    cssHex: "#f43f5e",
+    desc: "+15% Crédits ¥ & +20% Gain d'Ultime en combat.",
+    creditMult: 1.15,
+    ultGainMult: 1.2,
+  },
+  {
+    id: "spirit-async",
+    name: "Spectre Async",
+    arcana: "VII · LE CHARIOT",
+    icon: "⚡",
+    rarity: "RARE",
+    cssHex: "#00f5d4",
+    desc: "+22% vitesse ATB & fenêtre d'Esquive Parfaite +15%.",
+    atbRateMult: 1.22,
+    dodgeWindowMult: 1.15,
+  },
+  {
+    id: "spirit-sql",
+    name: "Oracle SQL",
+    arcana: "II · LA PAPESSE",
+    icon: "🔮",
+    rarity: "RARE",
+    cssHex: "#a855f7",
+    desc: "+8 ATQ & +20% dégâts de Choc contre les Boss.",
+    bonusAtk: 8,
+    staggerBonusMult: 1.2,
+  },
+  {
+    id: "spirit-rust",
+    name: "Gardien Rust",
+    arcana: "XI · LA FORCE",
+    icon: "🦀",
+    rarity: "ÉPIQUE",
+    cssHex: "#f97316",
+    desc: "+45 PV Max & -4 dégâts subis (mémoire inviolable).",
+    bonusHp: 45,
+    damageReduce: 4,
+  },
+  {
+    id: "spirit-wasm",
+    name: "Foudre WebAssembly",
+    arcana: "XIX · LE SOLEIL",
+    icon: "⚙️",
+    rarity: "ÉPIQUE",
+    cssHex: "#ffc300",
+    desc: "+18 ATQ & +14% Critique natif ultra-rapide.",
+    bonusAtk: 18,
+    critBonus: 0.14,
+  },
+  {
+    id: "spirit-regex",
+    name: "Mage Regex",
+    arcana: "XVIII · LA LUNE",
+    icon: "✨",
+    rarity: "ÉPIQUE",
+    cssHex: "#ec4899",
+    desc: "Brûlure +7/sec & +20% dégâts sur l'Attaque Ultime.",
+    burnDps: 7,
+    ultDamageMult: 1.2,
+  },
+  {
+    id: "spirit-k8s",
+    name: "Souverain Kubernetes",
+    arcana: "XVII · L'ÉTOILE",
+    icon: "☸️",
+    rarity: "LÉGENDAIRE",
+    cssHex: "#22c55e",
+    desc: "Compagnon IA +45% puissance & +2 PV/sec en Style A+.",
+    companionPowerMult: 1.45,
+    styleRegenPerSec: 2,
+  },
+  {
+    id: "spirit-singularity",
+    name: "Esprit Singularité",
+    arcana: "XXI · LE MONDE",
+    icon: "🌌",
+    rarity: "LÉGENDAIRE",
+    cssHex: "#c084fc",
+    desc: "FUSION EXCLUSIVE · +30 ATQ, +50 PV, +15% Crit & +25% Ultime !",
+    fusionOnly: true,
+    bonusAtk: 30,
+    bonusHp: 50,
+    critBonus: 0.15,
+    ultDamageMult: 1.25,
+  },
+];
+
+export function rollCardPack(owned: PersonaCardId[]): PersonaCardDef {
+  const pool = PERSONA_CARDS.filter((c) => !c.fusionOnly);
+  const r = Math.random();
+  let targetRarity: CardRarity = "COMMUN";
+  if (r > 0.88) targetRarity = "LÉGENDAIRE";
+  else if (r > 0.6) targetRarity = "ÉPIQUE";
+  else if (r > 0.28) targetRarity = "RARE";
+  const bucket = pool.filter((c) => c.rarity === targetRarity);
+  const preferUnowned = bucket.filter((c) => !owned.includes(c.id));
+  const pickFrom = preferUnowned.length > 0 ? preferUnowned : bucket;
+  return pickFrom[Math.floor(Math.random() * pickFrom.length)] ?? pool[0];
+}
+
+export const DRONE_STYLES: DroneDef[] = [
+  {
+    id: "cyber-cat",
+    name: "Cyber-Chat",
+    icon: "🐱",
+    colorHex: 0x00f5d4,
+    cssHex: "#00f5d4",
+    desc: "Félin holo agile qui bondit sur les orbes d'XP et Crédits.",
+  },
+  {
+    id: "holo-owl",
+    name: "Chouette Holo",
+    icon: "🦉",
+    colorHex: 0xffc300,
+    cssHex: "#ffc300",
+    desc: "Gardienne dorée aux ailes battantes lumineuses.",
+  },
+  {
+    id: "cubo-bot",
+    name: "Cubo-Bot",
+    icon: "🤖",
+    colorHex: 0xc084fc,
+    cssHex: "#c084fc",
+    desc: "Drone cubique quantique à œil scanner violet.",
+  },
+];
+
+export const CAMPUS_EVENTS: CampusEventDef[] = [
+  {
+    id: "ev-prod-fire",
+    tag: "INCIDENT PROD · URGENCE",
+    speaker: "Prof. Strategia",
+    portrait: "assets/art/p3.webp",
+    title: "🔥 Le serveur de l'Académie sature à 99% CPU !",
+    prompt:
+      "« Une boucle infinie tourne en prod avant la démo du Conseil ! Tu as 30 secondes pour décider comment réagir. »",
+    choices: [
+      {
+        label: "⚡ Hotfix chirurgical + Profiling live (Risqué, gros gain)",
+        outcome: "Coup de maître ! Le CPU retombe à 8% sous les applaudissements !",
+        deltaXp: 110,
+        deltaCredits: 220,
+        deltaAtk: 6,
+        deltaHp: 0,
+      },
+      {
+        label: "🛡️ Rollback propre vers la release stable + Test",
+        outcome: "Service rétabli zéro downtime ! Strategia salue ton calme.",
+        deltaXp: 80,
+        deltaCredits: 150,
+        deltaAtk: 8,
+        deltaHp: 15,
+      },
+      {
+        label: "🤝 Appeler Nox & l'Escouade pour répartir la charge",
+        outcome: "Travail d'équipe parfait ! Nox t'offre un Sérum Nano en prime.",
+        deltaXp: 70,
+        deltaCredits: 120,
+        deltaAtk: 4,
+        deltaHp: 20,
+        grantPotion: true,
+      },
+    ],
+  },
+  {
+    id: "ev-mystery-booster",
+    tag: "TOIT-OBSERVATOIRE · MYSTÈRE",
+    speaker: "Nox",
+    portrait: "assets/art/p4.webp",
+    title: "🃏 Un coffret de Cartes Esprits oublié sur le Toit",
+    prompt:
+      "« Regarde ce que j'ai trouvé près du planétarium : une capsule de données scellée de la Faille. On en fait quoi ? »",
+    choices: [
+      {
+        label: "🔓 Décrypter la capsule (Carte Esprit gratuite !)",
+        outcome: "La capsule s'ouvre dans un flash néon : une Carte Esprit rejoint ton deck !",
+        deltaXp: 65,
+        deltaCredits: 60,
+        deltaAtk: 0,
+        deltaHp: 0,
+        grantCardPack: true,
+      },
+      {
+        label: "💰 Revendre les métadonnées à la Boutique Tech",
+        outcome: "Belle négociation ! Ta cagnotte de Crédits grimpe en flèche.",
+        deltaXp: 55,
+        deltaCredits: 320,
+        deltaAtk: 0,
+        deltaHp: 0,
+      },
+      {
+        label: "⚔️ Absorber l'énergie dans ton arme 3D",
+        outcome: "Ta lame vibre d'une puissance nouvelle : +10 ATQ permanente !",
+        deltaXp: 75,
+        deltaCredits: 80,
+        deltaAtk: 10,
+        deltaHp: 0,
+      },
+    ],
+  },
+  {
+    id: "ev-hackathon",
+    tag: "PLACE CENTRALE · HACKATHON",
+    speaker: "Mina",
+    portrait: "assets/art/p2.webp",
+    title: "🏆 Mini-Hackathon Express sur la Place !",
+    prompt:
+      "« Un jury surprise vient de lancer un sprint de 2 heures pour construire un outil anti-bug. Quel rôle tu prends ? »",
+    choices: [
+      {
+        label: "💻 Lead Backend & Algorithmes",
+        outcome: "Ton algo passe tous les benchmarks en 2ms ! Prix technique remporté !",
+        deltaXp: 120,
+        deltaCredits: 240,
+        deltaAtk: 5,
+        deltaHp: 0,
+      },
+      {
+        label: "🎨 Design UI & Expérience Joueur",
+        outcome: "Le jury adore la fluidité mobile/PC ! Tu repars avec un joli bonus.",
+        deltaXp: 90,
+        deltaCredits: 210,
+        deltaAtk: 4,
+        deltaHp: 15,
+      },
+      {
+        label: "🧪 QA, Tests Automatisés & Déploiement CI",
+        outcome: "Zéro bug pendant la démo finale ! +25 PV Max et +1 Sérum.",
+        deltaXp: 85,
+        deltaCredits: 160,
+        deltaAtk: 3,
+        deltaHp: 25,
+        grantPotion: true,
+      },
+    ],
+  },
+  {
+    id: "ev-cafe-rush",
+    tag: "REPAIRE CAFÉ · QUOTIDIEN",
+    speaker: "Nox",
+    portrait: "assets/art/p4.webp",
+    title: "☕ La machine à expresso cyber est déréglée !",
+    prompt:
+      "« Elle tourne sous un vieux firmware C++ et verse des expressos quantiques... Tu m'aides à la flasher ? »",
+    choices: [
+      {
+        label: "🔧 Réécrire le contrôleur PID proprement",
+        outcome: "Le meilleur café de l'Académie ! Nox partage la recette du jour.",
+        deltaXp: 95,
+        deltaCredits: 190,
+        deltaAtk: 6,
+        deltaHp: 15,
+      },
+      {
+        label: "⚡ Overclocker la pression à 150%",
+        outcome: "Un double shot survolté ! Tu gagnes +11 ATQ et une dose d'énergie folle !",
+        deltaXp: 85,
+        deltaCredits: 130,
+        deltaAtk: 11,
+        deltaHp: 0,
+      },
+      {
+        label: "🧪 Mettre en bouteille le sérum caféiné",
+        outcome: "Tu récupères un Sérum Nano gratuit et +20 PV Max !",
+        deltaXp: 70,
+        deltaCredits: 140,
+        deltaAtk: 2,
+        deltaHp: 20,
+        grantPotion: true,
+      },
+    ],
+  },
+  {
+    id: "ev-anomaly-orb",
+    tag: "FAILLE · ANOMALIE",
+    speaker: "Soren",
+    portrait: "assets/art/p1.webp",
+    title: "🌌 Une micro-faille ouvre un coffre de données !",
+    prompt:
+      "« Mon scanner détecte une brèche instable juste devant le Cristal. On peut l'analyser ou la refermer vite ! »",
+    choices: [
+      {
+        label: "🃏 Extraire un Esprit Dev de la brèche",
+        outcome: "Un Esprit Dev se matérialise dans ta collection !",
+        deltaXp: 75,
+        deltaCredits: 70,
+        deltaAtk: 2,
+        deltaHp: 0,
+        grantCardPack: true,
+      },
+      {
+        label: "🛡️ Absorber l'onde de choc avec Soren",
+        outcome: "Entraînement de titan ! +30 PV Max permanente !",
+        deltaXp: 90,
+        deltaCredits: 150,
+        deltaAtk: 4,
+        deltaHp: 30,
+      },
+      {
+        label: "⚔️ Trancher la faille d'un seul coup net",
+        outcome: "Coup parfait ! +9 ATQ et pluie de Crédits ¥ !",
+        deltaXp: 100,
+        deltaCredits: 210,
+        deltaAtk: 9,
+        deltaHp: 0,
+      },
+    ],
+  },
+  {
+    id: "ev-legacy-code",
+    tag: "ÉCOLE · ARCHIVES",
+    speaker: "Prof. Strategia",
+    portrait: "assets/art/p3.webp",
+    title: "📜 Un grimoire de code Legacy de 1999 refait surface",
+    prompt:
+      "« Ce vieux module gère encore les portes du Campus, sans aucun test et avec des variables nommées x1, x2... »",
+    choices: [
+      {
+        label: "🧪 Écrire des tests de caractérisation puis refactorer",
+        outcome: "Refactoring d'orfèvre ! Grosse récompense d'XP et d'ATQ !",
+        deltaXp: 130,
+        deltaCredits: 200,
+        deltaAtk: 7,
+        deltaHp: 0,
+      },
+      {
+        label: "📦 L'encapsuler derrière une interface propre (Adapter)",
+        outcome: "Architecture Hexagonale exemplaire ! +180 ¥ et +20 PV.",
+        deltaXp: 95,
+        deltaCredits: 180,
+        deltaAtk: 5,
+        deltaHp: 20,
+      },
+      {
+        label: "📚 Documenter les secrets du grimoire pour la promo",
+        outcome: "Toute l'Académie te remercie : +260 ¥ et +85 XP !",
+        deltaXp: 85,
+        deltaCredits: 260,
+        deltaAtk: 3,
+        deltaHp: 10,
+      },
+    ],
+  },
+];
+
+export const DEBUG_RUSH_BUGS: DebugRushBug[] = [
+  {
+    id: "dr-1",
+    tag: "JS · COMPARAISON",
+    title: "Score bloqué à '105' au lieu de 15",
+    snippet: `const base = "10";\nconst bonus = 5;\nreturn base + bonus; // -> "105" !`,
+    choices: [
+      "return Number(base) + bonus;",
+      "return base == bonus;",
+      "return String(base) + bonus;",
+    ],
+    correctIdx: 0,
+    why: "En JS, '+' concatène si un opérande est une string : Number(base) convertit proprement en nombre.",
+  },
+  {
+    id: "dr-2",
+    tag: "ASYNC · AWAIT",
+    title: "La fonction retourne Promise { <pending> }",
+    snippet: `async function getBoss() {\n  const res = fetch("/api/boss");\n  return res.json();\n}`,
+    choices: [
+      "Ajouter await devant fetch(...) : const res = await fetch(...);",
+      "Remplacer async par static",
+      "Supprimer return",
+    ],
+    correctIdx: 0,
+    why: "fetch() renvoie une Promise : sans await, res.json n'existe pas sur la Promise.",
+  },
+  {
+    id: "dr-3",
+    tag: "SQL · AGRÉGATION",
+    title: "Erreur SQL sur le filtre de moyenne",
+    snippet: `SELECT team, AVG(score) AS avg_s\nFROM players\nWHERE AVG(score) > 80\nGROUP BY team;`,
+    choices: [
+      "Remplacer WHERE AVG(score) > 80 par HAVING AVG(score) > 80 après GROUP BY",
+      "Mettre ORDER BY avant FROM",
+      "Remplacer SELECT par INSERT",
+    ],
+    correctIdx: 0,
+    why: "WHERE filtre les lignes avant groupement ; HAVING filtre le résultat des fonctions d'agrégation (AVG, COUNT...).",
+  },
+  {
+    id: "dr-4",
+    tag: "REGEX · ANCRAGE",
+    title: "La regex accepte '12345abc' au lieu de 4 chiffres exacts",
+    snippet: `const isPin = /\\d{4}/.test(input); // true pour "999999" !`,
+    choices: [
+      "Ancrer début et fin : /^\\d{4}$/.test(input)",
+      "Ajouter le flag /g : /\\d{4}/g",
+      "Utiliser /\\w{4}/",
+    ],
+    correctIdx: 0,
+    why: "^ et $ imposent que toute la chaîne corresponde exactement à 4 chiffres.",
+  },
+  {
+    id: "dr-5",
+    tag: "JS · TRI NUMÉRIQUE",
+    title: "[10, 2, 100] est trié en [10, 100, 2]",
+    snippet: `const nums = [10, 2, 100];\nnums.sort(); // Tri lexicographique !`,
+    choices: [
+      "nums.sort((a, b) => a - b);",
+      "nums.reverse();",
+      "nums.sort(true);",
+    ],
+    correctIdx: 0,
+    why: "Par défaut Array.sort() convertit en chaînes UTF-16 : il faut passer un comparateur numérique (a, b) => a - b.",
+  },
+  {
+    id: "dr-6",
+    tag: "MUTATION · REACT / STATE",
+    title: "Le tableau original est muté par erreur",
+    snippet: `function addHero(list, h) {\n  list.push(h);\n  return list;\n}`,
+    choices: [
+      "Retourner une copie immuable : return [...list, h];",
+      "Utiliser list.pop(h);",
+      "Utiliser delete list[0];",
+    ],
+    correctIdx: 0,
+    why: "Le spread [...list, h] crée une nouvelle référence sans muter le tableau d'entrée.",
+  },
+  {
+    id: "dr-7",
+    tag: "TYPESCRIPT · NULLISH",
+    title: "Le score 0 est remplacé par 100 par erreur !",
+    snippet: `const score = player.score || 100; // Si score === 0 -> 100 !`,
+    choices: [
+      "Utiliser ?? (nullish coalescing) : player.score ?? 100",
+      "Utiliser && : player.score && 100",
+      "Utiliser !player.score",
+    ],
+    correctIdx: 0,
+    why: "|| traite 0 et '' comme falsy, alors que ?? ne remplace que null et undefined.",
+  },
+  {
+    id: "dr-8",
+    tag: "CSS · OVERFLOW MOBILE",
+    title: "Un bloc flex dépasse sur smartphone 390px",
+    snippet: `.card { display: flex; }\n.card-text { white-space: nowrap; }`,
+    choices: [
+      "Ajouter min-width: 0 sur l'enfant flex + flex-wrap / overflow-wrap",
+      "Mettre width: 2000px",
+      "Mettre position: fixed sur chaque span",
+    ],
+    correctIdx: 0,
+    why: "En Flexbox, les enfants ont min-width: auto par défaut ; min-width: 0 autorise le rétrécissement propre.",
+  },
+  {
+    id: "dr-9",
+    tag: "BOUCLE · OFF-BY-ONE",
+    title: "Undefined lu à la dernière itération",
+    snippet: `for (let i = 0; i <= items.length; i++) {\n  total += items[i].atk;\n}`,
+    choices: [
+      "Remplacer i <= items.length par i < items.length",
+      "Commencer à i = 1",
+      "Incrémenter i += 2",
+    ],
+    correctIdx: 0,
+    why: "Les indices vont de 0 à length - 1 : items[items.length] est toujours undefined.",
+  },
+  {
+    id: "dr-10",
+    tag: "SÉCURITÉ · XSS",
+    title: "Un pseudo utilisateur exécute du HTML arbitraire",
+    snippet: `badgeEl.innerHTML = user.nickname; // Danger <img onerror=...> !`,
+    choices: [
+      "Utiliser badgeEl.textContent = user.nickname;",
+      "Utiliser eval(user.nickname);",
+      "Envelopper dans innerHTML += ...",
+    ],
+    correctIdx: 0,
+    why: "textContent insère toujours du texte brut échappé, éliminant l'injection XSS.",
+  },
+  {
+    id: "dr-11",
+    tag: "JS · PROMISE.ALL",
+    title: "Un échec fait perdre toutes les autres réponses",
+    snippet: `// On veut garder les requêtes réussies même si 1 échoue :\nawait Promise.all([apiA(), apiB(), apiC()]);`,
+    choices: [
+      "Utiliser Promise.allSettled([apiA(), apiB(), apiC()])",
+      "Utiliser Promise.reject(...)",
+      "Appeler setTimeout(..., 0)",
+    ],
+    correctIdx: 0,
+    why: "Promise.allSettled attend toutes les promesses et retourne le statut fulfilled ou rejected de chacune.",
+  },
+  {
+    id: "dr-12",
+    tag: "COMPLEXITÉ · SET",
+    title: "Recherche lente O(n²) sur 50 000 IDs",
+    snippet: `const found = ids.filter((id) => bannedList.includes(id));`,
+    choices: [
+      "Convertir en Set avant : const banned = new Set(bannedList); ids.filter(id => banned.has(id))",
+      "Trier bannedList à chaque itération",
+      "Dupliquer bannedList deux fois",
+    ],
+    correctIdx: 0,
+    why: "Set.has() est en O(1) en moyenne contre O(n) pour Array.includes(), faisant passer l'algo de O(n²) à O(n).",
+  },
+];
+
+export function computeDevRank(
+  completedMissionsCount: number,
+  completedSandboxesCount: number,
+  chronoBest: number,
+  debugRushBest: number,
+): DevRankInfo {
+  const points =
+    completedMissionsCount * 20 +
+    completedSandboxesCount * 25 +
+    Math.floor(chronoBest / 40) +
+    Math.floor(debugRushBest / 35);
+
+  const tiers: {
+    min: number;
+    title: string;
+    tier: string;
+    icon: string;
+    cssHex: string;
+  }[] = [
+    { min: 0, title: "Apprenti Dev", tier: "JUNIOR", icon: "🌱", cssHex: "#94a3b8" },
+    { min: 60, title: "Dev Confirmé", tier: "MID", icon: "💻", cssHex: "#38bdf8" },
+    { min: 150, title: "Ingénieur Senior", tier: "SENIOR", icon: "⚡", cssHex: "#00f5d4" },
+    { min: 270, title: "Staff Engineer", tier: "STAFF", icon: "🛡️", cssHex: "#ffc300" },
+    { min: 410, title: "Principal Tech Lead", tier: "PRINCIPAL", icon: "🔥", cssHex: "#f97316" },
+    { min: 560, title: "Architecte S+", tier: "S+ LÉGENDE", icon: "🌌", cssHex: "#c084fc" },
+  ];
+
+  let idx = 0;
+  for (let i = 0; i < tiers.length; i++) {
+    if (points >= tiers[i].min) idx = i;
+  }
+  const cur = tiers[idx];
+  const next = tiers[idx + 1];
+  return {
+    title: cur.title,
+    tier: cur.tier,
+    icon: cur.icon,
+    cssHex: cur.cssHex,
+    points,
+    nextPoints: next ? next.min : cur.min,
+    nextTitle: next ? next.title : "Rang MAX atteint !",
+  };
+}
 
 export const CHRONO_QUESTIONS: ChronoQuestion[] = [
   {
@@ -916,34 +1761,94 @@ export function computeCombatPassives(
   confidants: Record<ConfidantId, number>,
   equippedChip: ChipId | null,
   unlockedTalents: Set<string> = new Set(),
+  equippedWeapon: WeaponId = "katana-cyber",
+  equippedCards: PersonaCardId[] = [],
+  cardRanks: Partial<Record<PersonaCardId, number>> = {},
 ): CombatPassives {
   const chip = SHOP_CHIPS.find((c) => c.id === equippedChip) ?? null;
+  const weapon = WEAPONS.find((w) => w.id === equippedWeapon) ?? WEAPONS[0];
   const has = (id: string) => unlockedTalents.has(id);
+
+  let cardAtk = 0;
+  let cardHp = 0;
+  let cardDmgRed = 0;
+  let cardCrit = 0;
+  let cardAtbMult = 1;
+  let cardDodgeMult = 1;
+  let cardAllOutMult = 1;
+  let cardCreditMult = 1;
+  let cardUltGainMult = 1;
+  let cardUltDmgMult = 1;
+  let cardStaggerMult = 1;
+  let cardCompMult = 1;
+  let cardRegen = 0;
+  let cardBurn = 0;
+
+  for (const cid of equippedCards) {
+    const def = PERSONA_CARDS.find((c) => c.id === cid);
+    if (!def) continue;
+    const rank = Math.max(1, cardRanks[cid] ?? 1);
+    const scale = 1 + (rank - 1) * 0.25;
+    if (def.bonusAtk) cardAtk += Math.round(def.bonusAtk * scale);
+    if (def.bonusHp) cardHp += Math.round(def.bonusHp * scale);
+    if (def.damageReduce) cardDmgRed += Math.round(def.damageReduce * scale);
+    if (def.critBonus) cardCrit += def.critBonus * scale;
+    if (def.atbRateMult) cardAtbMult *= 1 + (def.atbRateMult - 1) * scale;
+    if (def.dodgeWindowMult) cardDodgeMult *= 1 + (def.dodgeWindowMult - 1) * scale;
+    if (def.allOutDamageMult) cardAllOutMult *= 1 + (def.allOutDamageMult - 1) * scale;
+    if (def.creditMult) cardCreditMult *= 1 + (def.creditMult - 1) * scale;
+    if (def.ultGainMult) cardUltGainMult *= 1 + (def.ultGainMult - 1) * scale;
+    if (def.ultDamageMult) cardUltDmgMult *= 1 + (def.ultDamageMult - 1) * scale;
+    if (def.staggerBonusMult) cardStaggerMult *= 1 + (def.staggerBonusMult - 1) * scale;
+    if (def.companionPowerMult) cardCompMult *= 1 + (def.companionPowerMult - 1) * scale;
+    if (def.styleRegenPerSec) cardRegen += Math.round(def.styleRegenPerSec * scale);
+    if (def.burnDps) cardBurn += Math.round(def.burnDps * scale);
+  }
+
   return {
     atbCost: confidants.strategia >= 2 ? 85 : 100,
-    atbRateMult: (chip ? chip.atbRateMult : 1) * (has("tech-1") ? 1.25 : 1),
+    atbRateMult:
+      (chip ? chip.atbRateMult : 1) *
+      (has("tech-1") ? 1.25 : 1) *
+      weapon.atbRateMult *
+      cardAtbMult,
     staggerBonusMult:
       (confidants.strategia >= 1 ? 1.2 : 1) *
-      (chip ? chip.staggerBonusMult : 1),
+      (chip ? chip.staggerBonusMult : 1) *
+      weapon.staggerBonusMult *
+      cardStaggerMult,
     assistCooldownMult: confidants.nox >= 2 ? 0.65 : 1,
     assistDamageMult: confidants.ally >= 1 ? 1.25 : 1,
     assistHeal: confidants.ally >= 2 ? 20 : 0,
     allOutDamageMult:
-      (confidants.ally >= 3 ? 1.4 : 1) * (has("lame-3") ? 1.3 : 1),
+      (confidants.ally >= 3 ? 1.4 : 1) *
+      (has("lame-3") ? 1.3 : 1) *
+      cardAllOutMult,
     endureOnce: confidants.nox >= 3,
     weakHealBonus: confidants.strategia >= 3 ? 10 : 0,
-    lifestealOnFinisher: chip ? chip.lifestealOnFinisher : 0,
-    chipBonusAtk: (chip ? chip.bonusAtk : 0) + (has("lame-1") ? 12 : 0),
-    chipBonusHp: (chip ? chip.bonusHp : 0) + (has("bastion-1") ? 45 : 0),
+    lifestealOnFinisher:
+      (chip ? chip.lifestealOnFinisher : 0) + weapon.lifestealOnCrit,
+    chipBonusAtk:
+      (chip ? chip.bonusAtk : 0) +
+      (has("lame-1") ? 12 : 0) +
+      weapon.bonusAtk +
+      cardAtk,
+    chipBonusHp:
+      (chip ? chip.bonusHp : 0) + (has("bastion-1") ? 45 : 0) + cardHp,
     chipDamageReduce:
-      (chip ? chip.damageReduce : 0) + (has("bastion-1") ? 3 : 0),
-    critChance: has("lame-2") ? 0.22 : 0,
-    ultDamageMult: has("lame-3") ? 1.3 : 1,
-    dodgeWindowMult: has("bastion-2") ? 1.4 : 1,
-    styleRegenPerSec: has("bastion-3") ? 3 : 0,
-    ultGainMult: has("tech-1") ? 1.25 : 1,
-    companionPowerMult: has("tech-2") ? 1.4 : 1,
-    creditMult: has("tech-3") ? 1.25 : 1,
+      (chip ? chip.damageReduce : 0) + (has("bastion-1") ? 3 : 0) + cardDmgRed,
+    critChance: Math.min(
+      0.75,
+      (has("lame-2") ? 0.22 : 0) + weapon.critBonus + cardCrit,
+    ),
+    ultDamageMult: (has("lame-3") ? 1.3 : 1) * cardUltDmgMult,
+    dodgeWindowMult: (has("bastion-2") ? 1.4 : 1) * cardDodgeMult,
+    styleRegenPerSec: (has("bastion-3") ? 3 : 0) + cardRegen,
+    ultGainMult: (has("tech-1") ? 1.25 : 1) * cardUltGainMult,
+    companionPowerMult: (has("tech-2") ? 1.4 : 1) * cardCompMult,
+    creditMult: (has("tech-3") ? 1.25 : 1) * cardCreditMult,
+    burnDps: weapon.burnDps + cardBurn,
+    weaponLifesteal: weapon.lifestealOnCrit,
   };
 }
 
@@ -958,6 +1863,10 @@ export function loadSaveData(): SaveDataV1 | null {
       parsed.weather === "clear" ||
       parsed.weather === "sakura" ||
       parsed.weather === "rain";
+    const droneValid =
+      parsed.droneStyle === "cyber-cat" ||
+      parsed.droneStyle === "holo-owl" ||
+      parsed.droneStyle === "cubo-bot";
     return {
       version: 1,
       heroIndex: typeof parsed.heroIndex === "number" ? parsed.heroIndex : 0,
@@ -980,6 +1889,29 @@ export function loadSaveData(): SaveDataV1 | null {
         : [],
       auraPresetId:
         typeof parsed.auraPresetId === "string" ? parsed.auraPresetId : "cyan",
+      droneStyle: droneValid ? parsed.droneStyle! : "cyber-cat",
+      ownedWeapons:
+        Array.isArray(parsed.ownedWeapons) && parsed.ownedWeapons.length > 0
+          ? parsed.ownedWeapons
+          : ["katana-cyber"],
+      equippedWeapon:
+        typeof parsed.equippedWeapon === "string"
+          ? (parsed.equippedWeapon as WeaponId)
+          : "katana-cyber",
+      ownedCards:
+        Array.isArray(parsed.ownedCards) && parsed.ownedCards.length > 0
+          ? parsed.ownedCards
+          : ["spirit-ts", "spirit-docker"],
+      cardRanks:
+        parsed.cardRanks && typeof parsed.cardRanks === "object"
+          ? parsed.cardRanks
+          : { "spirit-ts": 1, "spirit-docker": 1 },
+      equippedCards:
+        Array.isArray(parsed.equippedCards)
+          ? parsed.equippedCards.slice(0, 3)
+          : ["spirit-ts", "spirit-docker"],
+      campusEventDay:
+        typeof parsed.campusEventDay === "number" ? parsed.campusEventDay : 0,
       bonusAtk: typeof parsed.bonusAtk === "number" ? parsed.bonusAtk : 0,
       bonusMaxHp: typeof parsed.bonusMaxHp === "number" ? parsed.bonusMaxHp : 0,
       bugsFixedTotal:
@@ -1018,6 +1950,9 @@ export function loadSaveData(): SaveDataV1 | null {
       unlockedTrophies: Array.isArray(parsed.unlockedTrophies)
         ? parsed.unlockedTrophies
         : [],
+      towerLeaderboard: Array.isArray(parsed.towerLeaderboard)
+        ? parsed.towerLeaderboard.slice(0, 8)
+        : [],
       stats: {
         bossesDefeated: parsed.stats?.bossesDefeated ?? 0,
         perfectDodges: parsed.stats?.perfectDodges ?? 0,
@@ -1025,6 +1960,9 @@ export function loadSaveData(): SaveDataV1 | null {
         bestTrainingRank: parsed.stats?.bestTrainingRank ?? "-",
         bossRushBestWave: parsed.stats?.bossRushBestWave ?? 0,
         chronoBestScore: parsed.stats?.chronoBestScore ?? 0,
+        debugRushBestScore: parsed.stats?.debugRushBestScore ?? 0,
+        towerBestFloor: parsed.stats?.towerBestFloor ?? 0,
+        orbsCollected: parsed.stats?.orbsCollected ?? 0,
       },
     };
   } catch {
