@@ -457,4 +457,305 @@ export const CODE_REVIEW_MISSIONS: CodeReviewMission[] = [
       },
     ],
   },
+  {
+    id: 6,
+    tag: "ASYNC / PROMISES",
+    title: "PR #135 · Chargement profil 3x trop lent & Promise oubliée",
+    filename: "DashboardLoader.ts",
+    crashLog:
+      "❌ TIMEOUT DashboardTest (3200ms > 1200ms) & TypeError: stats.xp is undefined (Promise non await !)",
+    successLog:
+      "✅ PASS 4/4 tests · Chargement parallèle en 410ms via Promise.all !",
+    briefing:
+      "Le tableau de bord de l'Académie charge les données en série (trop lent) et oublie un await. Trouve les 2 bugs async TypeScript !",
+    takeaway:
+      "Utilise Promise.all() pour paralléliser des appels indépendants et n'oublie jamais await avant de lire une Promise.",
+    lines: [
+      {
+        num: 1,
+        text: "export async function loadProfile(userId: string) {",
+        hintIfClicked: "La fonction est bien déclarée async.",
+      },
+      {
+        num: 2,
+        text: "  const hero = await api.getHero(userId);",
+        hintIfClicked: "Attente séquentielle, mais regarde les lignes suivantes.",
+      },
+      {
+        num: 3,
+        text: "  const stats = api.getStats(userId); // ← Manque un mot-clé ?",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Promise retournée sans await (stats est une Promise, pas un objet !)",
+          badPatch: "const stats = JSON.stringify(api.getStats(userId));",
+          goodPatch: "const [stats, quests] = await Promise.all([api.getStats(userId), api.getQuests(userId)]);",
+          fixedLine:
+            "  const [stats, quests] = await Promise.all([api.getStats(userId), api.getQuests(userId)]); // ✅ Parallèle",
+          why: "Promise.all lance getStats et getQuests en même temps et attend les deux résultats résolus.",
+        },
+      },
+      {
+        num: 4,
+        text: "  const quests = await api.getQuests(userId);",
+        hintIfClicked: "Fusionné dans Promise.all juste au-dessus pour éviter le waterfall réseau.",
+      },
+      {
+        num: 5,
+        text: "  if (!hero) return null;",
+        hintIfClicked: "Bonne garde contre un héros introuvable.",
+      },
+      {
+        num: 6,
+        text: "  return { name: hero.name, xp: stats.xp, quests };",
+        hintIfClicked: "Une fois stats résolu, stats.xp est valide.",
+      },
+      {
+        num: 7,
+        text: "}",
+        hintIfClicked: "Fin de la fonction loadProfile.",
+      },
+      {
+        num: 8,
+        text: "export function syncAll(ids: string[]) {",
+        hintIfClicked: "Regarde la boucle asynchrone ci-dessous !",
+      },
+      {
+        num: 9,
+        text: "  ids.forEach(async (id) => { await api.ping(id); }); return 'DONE';",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Array.forEach ignore les Promises async (retourne avant la fin !)",
+          badPatch: "ids.map((id) => api.ping(id)); return 'DONE';",
+          goodPatch: "return Promise.all(ids.map((id) => api.ping(id)));",
+          fixedLine: "  return Promise.all(ids.map((id) => api.ping(id))); // ✅ Attend tout",
+          why: "forEach n'attend jamais les fonctions async : Promise.all(ids.map(...)) garantit que chaque ping est terminé.",
+        },
+      },
+      {
+        num: 10,
+        text: "}",
+        hintIfClicked: "Fin du module.",
+      },
+    ],
+  },
+  {
+    id: 7,
+    tag: "SÉCURITÉ · SQL",
+    title: "PR #142 · Faille Injection SQL & Mot de passe en clair",
+    filename: "AuthRepository.ts",
+    crashLog:
+      "🚨 SECURITY ALERT OWASP-A03: login(\"admin' OR '1'='1\") a contourné l'authentification !",
+    successLog:
+      "✅ PASS OWASP Audit · Requête paramétrée + comparaison Argon2 sécurisée !",
+    briefing:
+      "Un pirate a réussi à se connecter sans mot de passe via une injection SQL ! Repère les 2 failles critiques dans AuthRepository.ts.",
+    takeaway:
+      "Ne concatène JAMAIS d'entrées utilisateur dans une requête SQL : utilise des paramètres ($1) et vérifie les mots de passe avec un hash salé.",
+    lines: [
+      {
+        num: 1,
+        text: "export async function login(email: string, password: string) {",
+        hintIfClicked: "Signature classique de connexion.",
+      },
+      {
+        num: 2,
+        text: "  const sql = `SELECT * FROM users WHERE email = '${email}'`;",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Injection SQL critique par interpolation directe de email !",
+          badPatch: "const sql = 'SELECT * FROM users WHERE email = ' + email.trim();",
+          goodPatch: "const user = await db.oneOrNone('SELECT * FROM users WHERE email = $1', [email]);",
+          fixedLine:
+            "  const user = await db.oneOrNone('SELECT * FROM users WHERE email = $1', [email]); // ✅ Paramétré",
+          why: "Le paramètre $1 empêche la base SQL d'interpréter les apostrophes ou OR '1'='1' comme du code SQL.",
+        },
+      },
+      {
+        num: 3,
+        text: "  if (!user) return null;",
+        hintIfClicked: "Bonne vérification d'existence.",
+      },
+      {
+        num: 4,
+        text: "  if (user.password === password) {",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Comparaison directe en clair (mot de passe non haché !)",
+          badPatch: "if (btoa(password) === user.password) {",
+          goodPatch: "if (await argon2.verify(user.passwordHash, password)) {",
+          fixedLine:
+            "  if (await argon2.verify(user.passwordHash, password)) { // ✅ Hash salé Argon2",
+          why: "Base64 (btoa) n'est pas du chiffrement ! Argon2 ou bcrypt protège les comptes même si la base fuite.",
+        },
+      },
+      {
+        num: 5,
+        text: "    return issueSessionToken(user.id);",
+        hintIfClicked: "Génération du token de session OK.",
+      },
+      {
+        num: 6,
+        text: "  }",
+        hintIfClicked: "Accolade fermante.",
+      },
+      {
+        num: 7,
+        text: "  return null;",
+        hintIfClicked: "Retourne null si échec d'authentification.",
+      },
+      {
+        num: 8,
+        text: "}",
+        hintIfClicked: "Fin de la fonction.",
+      },
+    ],
+  },
+  {
+    id: 8,
+    tag: "TESTS UNITAIRES",
+    title: "PR #149 · Test Flaky qui échoue chaque dimanche à minuit",
+    filename: "CouponService.ts",
+    crashLog:
+      "❌ FAIL CouponTest.promoValide — Échoue aléatoirement en CI selon l'horloge système !",
+    successLog:
+      "✅ PASS 6/6 tests déterministes (0% flaky) · Horloge Clock injectée !",
+    briefing:
+      "Le service de coupons promo de la Boutique Tech fait échouer la CI dès que la date change. Trouve les 2 défauts de testabilité !",
+    takeaway:
+      "Injecte l'horloge (now: () => Date) et retourne des objets immuables : tes tests deviennent 100% déterministes et rapides.",
+    lines: [
+      {
+        num: 1,
+        text: "export class CouponService {",
+        hintIfClicked: "Déclaration de classe OK.",
+      },
+      {
+        num: 2,
+        text: "  isValid(expiresAt: Date): boolean {",
+        hintIfClicked: "Regarde comment la date actuelle est récupérée ligne 3 !",
+      },
+      {
+        num: 3,
+        text: "    return new Date() < expiresAt; // dépend de l'horloge globale !",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Dépendance cachée sur new Date() impossible à figer en test",
+          badPatch: "return Date.now() > 0;",
+          goodPatch: "return this.clock.now() < expiresAt;",
+          fixedLine: "    return this.clock.now() < expiresAt; // ✅ Clock injectée",
+          why: "En injectant une interface Clock dans le constructeur, les tests fixent la date exacte sans jamais être flaky.",
+        },
+      },
+      {
+        num: 4,
+        text: "  }",
+        hintIfClicked: "Fin de isValid.",
+      },
+      {
+        num: 5,
+        text: "  applyDiscount(cart: { total: number }, pct: number) {",
+        hintIfClicked: "Signature correcte.",
+      },
+      {
+        num: 6,
+        text: "    cart.total = cart.total * (1 - pct); return cart;",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Mutation directe de l'objet cart (effets de bord cachés entre tests !)",
+          badPatch: "cart.total = 0; return cart;",
+          goodPatch: "return { ...cart, total: Math.round(cart.total * (1 - pct)) };",
+          fixedLine:
+            "    return { ...cart, total: Math.round(cart.total * (1 - pct)) }; // ✅ Immuable",
+          why: "Retourner un nouvel objet évite de corrompre les fixtures partagées et garantit un arrondi propre.",
+        },
+      },
+      {
+        num: 7,
+        text: "  }",
+        hintIfClicked: "Fin de méthode.",
+      },
+      {
+        num: 8,
+        text: "}",
+        hintIfClicked: "Fin du fichier.",
+      },
+    ],
+  },
+  {
+    id: 9,
+    tag: "REFACTORING · PERF",
+    title: "PR #156 · Fuite mémoire & écouteurs clavier dupliqués",
+    filename: "InputController.ts",
+    crashLog:
+      "⚠️ MEMORY LEAK: 14 listeners 'keydown' actifs après 14 changements de zone (FPS chute à 18 !)",
+    successLog:
+      "✅ PASS PerfCheck · 1 seul listener actif · cleanup via AbortController !",
+    briefing:
+      "Chaque retour au Campus duplique les écouteurs clavier et ralentit le jeu 3D. Repère les 2 fuites dans InputController.ts !",
+    takeaway:
+      "Stocke la référence du handler ou utilise AbortController({ signal }) pour nettoyer proprement chaque addEventListener.",
+    lines: [
+      {
+        num: 1,
+        text: "export class InputController {",
+        hintIfClicked: "Début de classe.",
+      },
+      {
+        num: 2,
+        text: "  private ac = new AbortController();",
+        hintIfClicked: "Un AbortController prêt à l'emploi — encore faut-il le passer !",
+      },
+      {
+        num: 3,
+        text: "  mount(onKey: (k: string) => void) {",
+        hintIfClicked: "Méthode d'attachement des événements.",
+      },
+      {
+        num: 4,
+        text: "    window.addEventListener('keydown', (e) => onKey(e.code));",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "Listener anonyme sans signal AbortController → impossible à détacher !",
+          badPatch: "window.onkeydown = () => {};",
+          goodPatch: "window.addEventListener('keydown', (e) => onKey(e.code), { signal: this.ac.signal });",
+          fixedLine:
+            "    window.addEventListener('keydown', (e) => onKey(e.code), { signal: this.ac.signal }); // ✅ Nettoyable",
+          why: "Passer { signal: this.ac.signal } permet de supprimer automatiquement tous les listeners d'un seul coup avec abort().",
+        },
+      },
+      {
+        num: 5,
+        text: "  }",
+        hintIfClicked: "Fin de mount.",
+      },
+      {
+        num: 6,
+        text: "  unmount() {",
+        hintIfClicked: "Méthode appelée quand on quitte la scène.",
+      },
+      {
+        num: 7,
+        text: "    // TODO: nettoyer plus tard",
+        hintIfClicked: "",
+        bug: {
+          issueTitle: "unmount() ne libère jamais les écouteurs globaux !",
+          badPatch: "window.removeEventListener('keydown', () => {});",
+          goodPatch: "this.ac.abort();",
+          fixedLine: "    this.ac.abort(); // ✅ Détache tous les listeners propres",
+          why: "removeEventListener avec une nouvelle fonction anonyme () => {} ne détache rien ! this.ac.abort() libère tout immédiatement.",
+        },
+      },
+      {
+        num: 8,
+        text: "  }",
+        hintIfClicked: "Fin de unmount.",
+      },
+      {
+        num: 9,
+        text: "}",
+        hintIfClicked: "Fin du fichier.",
+      },
+    ],
+  },
 ];
+

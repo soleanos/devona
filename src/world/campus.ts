@@ -20,7 +20,31 @@ export interface ZoneInteractable {
   radius: number;
   accentHex: string;
   targetZone?: ZoneId;
-  activityId?: "train" | "class" | "hangout";
+  activityId?:
+    | "train"
+    | "class"
+    | "hangout"
+    | "shop"
+    | "confidant-ally"
+    | "confidant-strategia"
+    | "chrono";
+}
+
+export interface RadarPoint {
+  x: number;
+  z: number;
+  color: string;
+  kind: ZoneInteractable["kind"];
+  id: string;
+}
+
+export interface RadarData {
+  zone: ZoneId;
+  radius: number;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  points: RadarPoint[];
 }
 
 export type TrainingMode = "crystals" | "waves" | "dummy";
@@ -157,6 +181,10 @@ export class CampusWorld {
   private sunDir: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private heroLight: THREE.PointLight;
+  private skyDomeMat: THREE.MeshBasicMaterial | null = null;
+  private skyTextures: Record<TimeSlot, THREE.CanvasTexture> | null = null;
+  private lampGlowMat: THREE.MeshStandardMaterial | null = null;
+  private plazaAllyRig: CharacterRig | null = null;
   private animatedSpinners: THREE.Object3D[] = [];
   private portalRings: THREE.Mesh[] = [];
   private npcRigs: CharacterRig[] = [];
@@ -321,28 +349,73 @@ export class CampusWorld {
     parent.add(tree);
   }
 
-  private createSkyDomeTexture(): THREE.CanvasTexture {
+  private createSkyDomeTexture(slot: TimeSlot): THREE.CanvasTexture {
     const c = document.createElement("canvas");
     c.width = 512;
     c.height = 512;
     const ctx = c.getContext("2d")!;
     const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0.0, "#1d4ed8");
-    grad.addColorStop(0.32, "#3b82f6");
-    grad.addColorStop(0.58, "#7dd3fc");
-    grad.addColorStop(0.78, "#cbd5e1");
-    grad.addColorStop(1.0, "#475569");
+    if (slot === 0) {
+      grad.addColorStop(0.0, "#1d4ed8");
+      grad.addColorStop(0.32, "#3b82f6");
+      grad.addColorStop(0.58, "#7dd3fc");
+      grad.addColorStop(0.78, "#cbd5e1");
+      grad.addColorStop(1.0, "#475569");
+    } else if (slot === 1) {
+      grad.addColorStop(0.0, "#312e81");
+      grad.addColorStop(0.28, "#9333ea");
+      grad.addColorStop(0.52, "#f97316");
+      grad.addColorStop(0.72, "#fdba74");
+      grad.addColorStop(1.0, "#431407");
+    } else {
+      grad.addColorStop(0.0, "#050714");
+      grad.addColorStop(0.34, "#13113a");
+      grad.addColorStop(0.62, "#2e1065");
+      grad.addColorStop(0.82, "#4c1d95");
+      grad.addColorStop(1.0, "#0f172a");
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
-    // Subtle soft atmospheric cloud streaks high in the sky
-    ctx.fillStyle = "rgba(255,255,255,0.16)";
-    for (let i = 0; i < 18; i++) {
-      const cx = (i * 83) % 512;
-      const cy = 155 + (i % 5) * 26;
+    if (slot === 2) {
+      // Crisp twinkling starfield + pale crescent moon in the evening sky!
+      for (let i = 0; i < 95; i++) {
+        const sx = (i * 97 + 23) % 512;
+        const sy = 18 + ((i * 53) % 240);
+        const r = i % 5 === 0 ? 1.8 : 1.0;
+        ctx.fillStyle =
+          i % 7 === 0 ? "rgba(103,232,249,0.9)" : "rgba(255,255,255,0.78)";
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(254, 240, 138, 0.92)";
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 55 + (i % 3) * 24, 9 + (i % 3) * 4, 0, 0, Math.PI * 2);
+      ctx.arc(370, 118, 22, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#13113a";
+      ctx.beginPath();
+      ctx.arc(380, 112, 19, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Soft atmospheric cloud streaks
+      ctx.fillStyle =
+        slot === 1 ? "rgba(255, 220, 175, 0.22)" : "rgba(255,255,255,0.16)";
+      for (let i = 0; i < 18; i++) {
+        const cx = (i * 83) % 512;
+        const cy = 155 + (i % 5) * 26;
+        ctx.beginPath();
+        ctx.ellipse(
+          cx,
+          cy,
+          55 + (i % 3) * 24,
+          9 + (i % 3) * 4,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
     }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -354,14 +427,20 @@ export class CampusWorld {
     const obs = this.zoneObstacles.plaza;
     const inter = this.zoneInteractables.plaza;
 
-    // Crisp procedural atmospheric sky dome (zero blurry stretched photo up close!)
+    // Crisp procedural atmospheric sky dome with live Morning / Afternoon / Evening palettes!
+    this.skyTextures = {
+      0: this.createSkyDomeTexture(0),
+      1: this.createSkyDomeTexture(1),
+      2: this.createSkyDomeTexture(2),
+    };
+    this.skyDomeMat = new THREE.MeshBasicMaterial({
+      map: this.skyTextures[0],
+      side: THREE.BackSide,
+      fog: false,
+    });
     const skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(140, 32, 20),
-      new THREE.MeshBasicMaterial({
-        map: this.createSkyDomeTexture(),
-        side: THREE.BackSide,
-        fog: false,
-      }),
+      this.skyDomeMat,
     );
     g.add(skyDome);
 
@@ -470,7 +549,13 @@ export class CampusWorld {
       roughness: 0.35,
       metalness: 0.75,
     });
-    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+    const lampGlow = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.4,
+      roughness: 0.2,
+    });
+    this.lampGlowMat = lampGlow;
 
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
@@ -701,6 +786,93 @@ export class CampusWorld {
       position: new THREE.Vector3(0, 3.5, -17.5),
       radius: 4.8,
       accentHex: "#ff2a6d",
+    });
+
+    // South-East Plaza: 3D BOUTIQUE TECH KIOSK (Potions, ATB Tonics & Cyber-Chips!)
+    const shopGroup = new THREE.Group();
+    shopGroup.position.set(10.2, 0, 10.2);
+    shopGroup.rotation.y = -Math.PI * 0.75;
+    const kioskBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.65, 1.85, 1.05, 8),
+      slateTrimMat,
+    );
+    kioskBase.position.y = 0.525;
+    kioskBase.castShadow = true;
+    kioskBase.receiveShadow = true;
+    shopGroup.add(kioskBase);
+
+    const kioskGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x00f5d4,
+      emissive: 0x00f5d4,
+      emissiveIntensity: 1.6,
+      roughness: 0.2,
+    });
+    const kioskCounter = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.75, 1.7, 0.14, 8),
+      kioskGlowMat,
+    );
+    kioskCounter.position.y = 1.08;
+    shopGroup.add(kioskCounter);
+
+    const canopyPillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.18, 3.0, 8),
+      goldMat,
+    );
+    canopyPillar.position.set(0, 2.5, -0.9);
+    shopGroup.add(canopyPillar);
+
+    const canopyTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.1, 2.35, 0.22, 8),
+      slateTrimMat,
+    );
+    canopyTop.position.set(0, 3.9, 0);
+    shopGroup.add(canopyTop);
+
+    const holoChip = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xffc300,
+        emissive: 0xffb703,
+        emissiveIntensity: 1.9,
+        roughness: 0.15,
+        metalness: 0.6,
+      }),
+    );
+    holoChip.position.set(0, 2.15, 0);
+    shopGroup.add(holoChip);
+    this.animatedSpinners.push(holoChip);
+    g.add(shopGroup);
+    obs.push({ x: 10.2, z: 10.2, r: 2.05 });
+
+    inter.push({
+      id: "plaza-shop",
+      kind: "activity",
+      activityId: "shop",
+      label: "🛒 BOUTIQUE TECH DEVONA",
+      sublabel: "Achète Sérums, Expresso ATB & Puces (Crédits ¥)",
+      position: new THREE.Vector3(10.2, 2.8, 10.2),
+      radius: 4.3,
+      accentHex: "#ffc300",
+    });
+
+    // South-West Plaza: 3D Squad Ally NPC (Confidant Le Chariot!)
+    const allyRig = createCharacterRig("mina", true);
+    allyRig.root.position.set(-10.2, 0, 10.2);
+    allyRig.root.rotation.y = Math.PI * 0.75;
+    g.add(allyRig.root);
+    this.plazaAllyRig = allyRig;
+    this.npcRigs.push(allyRig);
+    obs.push({ x: -10.2, z: 10.2, r: 1.15 });
+
+    inter.push({
+      id: "plaza-ally",
+      kind: "activity",
+      activityId: "confidant-ally",
+      label: "⚡ LIEN ESCOUADE (LE CHARIOT)",
+      sublabel: "Renforce ton Soutien d'équipe & l'Assaut Général",
+      position: new THREE.Vector3(-10.2, 2.4, 10.2),
+      radius: 3.9,
+      accentHex: "#00f5d4",
     });
   }
 
@@ -960,11 +1132,33 @@ export class CampusWorld {
       id: "school-class",
       kind: "activity",
       activityId: "class",
-      label: "📚 SUIVRE LE COURS DE DEV",
-      sublabel: "Leçon interactive + Question de classe (+12 ATQ)",
+      label: "📚 COURS CODE REVIEW",
+      sublabel: "Patche de vrais bugs en classe (+15 ATQ & +¥200)",
       position: new THREE.Vector3(0, 2.6, -6.4),
-      radius: 4.3,
+      radius: 3.4,
       accentHex: "#00f5d4",
+    });
+
+    inter.push({
+      id: "school-strategia",
+      kind: "activity",
+      activityId: "confidant-strategia",
+      label: "✦ LIEN PROF. STRATEGIA",
+      sublabel: "Dialogue Confidant · Débloque ATB 85% & +ATQ",
+      position: new THREE.Vector3(4.5, 2.4, -5.8),
+      radius: 3.3,
+      accentHex: "#38bdf8",
+    });
+
+    inter.push({
+      id: "school-chrono",
+      kind: "activity",
+      activityId: "chrono",
+      label: "⏱️ DÉFI CHRONO DEV (60s)",
+      sublabel: "Quiz express dev · Gagne Crédits ¥ & +ATQ",
+      position: new THREE.Vector3(-4.5, 2.4, -5.8),
+      radius: 3.3,
+      accentHex: "#ffc300",
     });
 
     // Exit Arch back to Plaza
@@ -1317,19 +1511,83 @@ export class CampusWorld {
     this.player.root.rotation.y = this.playerYaw;
   }
 
+  public getTimeAtmosphere(slot: TimeSlot): {
+    bgHex: number;
+    fogHex: number;
+    fogDensity: number;
+    exposure: number;
+  } {
+    if (slot === 0) {
+      return {
+        bgHex: 0x5fa8e6,
+        fogHex: 0x8bc2eb,
+        fogDensity: 0.0082,
+        exposure: 0.78,
+      };
+    }
+    if (slot === 1) {
+      return {
+        bgHex: 0x9a3412,
+        fogHex: 0xd97757,
+        fogDensity: 0.0088,
+        exposure: 0.82,
+      };
+    }
+    return {
+      bgHex: 0x0b1026,
+      fogHex: 0x1e1b4b,
+      fogDensity: 0.0105,
+      exposure: 0.74,
+    };
+  }
+
   public applyTimeSlot(slot: TimeSlot) {
     const cfg = TIME_SLOTS[slot];
     this.sunDir.intensity = cfg.lightIntensity;
+    if (this.skyDomeMat && this.skyTextures) {
+      this.skyDomeMat.map = this.skyTextures[slot];
+      this.skyDomeMat.needsUpdate = true;
+    }
     if (slot === 0) {
+      this.sunDir.position.set(18, 32, 16);
       this.sunDir.color.setHex(0xfff5e4);
       this.hemi.color.setHex(0xcbe8ff);
+      this.hemi.groundColor.setHex(0x5c4738);
+      this.hemi.intensity = 0.65;
+      if (this.lampGlowMat) this.lampGlowMat.emissiveIntensity = 0.35;
     } else if (slot === 1) {
-      this.sunDir.color.setHex(0xffb870);
-      this.hemi.color.setHex(0xfde68a);
+      this.sunDir.position.set(-24, 14, 18);
+      this.sunDir.color.setHex(0xff9e54);
+      this.hemi.color.setHex(0xfdba74);
+      this.hemi.groundColor.setHex(0x4c2838);
+      this.hemi.intensity = 0.62;
+      if (this.lampGlowMat) this.lampGlowMat.emissiveIntensity = 1.35;
     } else {
-      this.sunDir.color.setHex(0xa5b4fc);
-      this.hemi.color.setHex(0x6d28d9);
+      this.sunDir.position.set(-14, 24, -18);
+      this.sunDir.color.setHex(0x93c5fd);
+      this.hemi.color.setHex(0x5b21b6);
+      this.hemi.groundColor.setHex(0x0f172a);
+      this.hemi.intensity = 0.56;
+      if (this.lampGlowMat) this.lampGlowMat.emissiveIntensity = 2.6;
     }
+  }
+
+  public getRadarData(): RadarData {
+    const list = this.zoneInteractables[this.currentZone];
+    return {
+      zone: this.currentZone,
+      radius: this.zoneBounds[this.currentZone],
+      playerX: this.playerPos.x,
+      playerZ: this.playerPos.z,
+      playerYaw: this.playerYaw,
+      points: list.map((it) => ({
+        x: it.position.x,
+        z: it.position.z,
+        color: it.accentHex,
+        kind: it.kind,
+        id: it.id,
+      })),
+    };
   }
 
   public setHero(hero: HeroConfig, customModelUrl?: string) {
@@ -1339,6 +1597,20 @@ export class CampusWorld {
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);
     this.heroLight.color.setHex(hero.accentColor);
+
+    // Ensure Plaza Squad Ally NPC doesn't duplicate the player's own hero!
+    if (this.plazaAllyRig) {
+      const idx = this.npcRigs.indexOf(this.plazaAllyRig);
+      if (idx >= 0) this.npcRigs.splice(idx, 1);
+      this.zoneGroups.plaza.remove(this.plazaAllyRig.root);
+      const allyPreset = hero.preset === "mina" ? "soren" : "mina";
+      const nextRig = createCharacterRig(allyPreset, true);
+      nextRig.root.position.set(-10.2, 0, 10.2);
+      nextRig.root.rotation.y = Math.PI * 0.75;
+      this.zoneGroups.plaza.add(nextRig.root);
+      this.plazaAllyRig = nextRig;
+      this.npcRigs.push(nextRig);
+    }
   }
 
   public triggerJump() {

@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { BossChapter, HeroConfig, SIMPLE_MOVES } from "../game/data";
+import { BossChapter, HEROES, HeroConfig, SIMPLE_MOVES } from "../game/data";
+import { CombatPassives, ConsumableId } from "../game/systems";
 import { CharacterRig, createCharacterRig } from "../world/character";
 import { SoundEngine } from "../audio/sound";
 import {
@@ -7,19 +8,30 @@ import {
   createRiftFloorTextures,
 } from "../world/textures";
 
+export type StyleRank = "D" | "C" | "B" | "A" | "S" | "SSS";
+
 export interface CombatSnapshot {
   hp: number;
   maxHp: number;
   bossHp: number;
   bossMaxHp: number;
   atb: number;
+  atbCost: number;
   rupture: number;
   stagger: number;
   bossForm: number;
   bossCharge: number;
   guarding: boolean;
   staggered: boolean;
+  allOutAvailable: boolean;
+  assistCharge: number;
+  nextAllyName: string;
+  overdriveActive: boolean;
   combo: number;
+  styleRank: StyleRank;
+  peakStyleRank: StyleRank;
+  perfectDodges: number;
+  allOutCount: number;
   statusText: string;
   outcome: "fighting" | "victory" | "defeat";
 }
@@ -60,6 +72,9 @@ export class CombatArena {
   private chapter: BossChapter;
   private sound: SoundEngine;
   private bonusAtk: number;
+  private passives: CombatPassives;
+  private squadAllies: HeroConfig[];
+  private allyCursor = 0;
 
   // Boss 3D rig
   private bossRoot = new THREE.Group();
@@ -86,8 +101,16 @@ export class CombatArena {
   private guarding = false;
   private guardTimer = 0;
   private staggerTimer = 0;
+  private allOutUsedThisStagger = false;
+  private allOutCount = 0;
+  private assistCharge = 100;
+  private overdriveTimer = 0;
+  private endureUsed = false;
   private combo = 0;
   private comboDecayTimer = 0;
+  private stylePoints = 0;
+  private peakStylePoints = 0;
+  private perfectDodges = 0;
   private outcome: "fighting" | "victory" | "defeat" = "fighting";
   private statusText = "";
 
@@ -121,7 +144,7 @@ export class CombatArena {
   private hazardCooldown = 2.4;
 
   public onFloatingPop?: (pop: FloatingPop) => void;
-  public onCutIn?: (label: string, colorHex: string) => void;
+  public onCutIn?: (label: string, colorHex: string, portraitUrl?: string) => void;
 
   constructor(
     heroConfig: HeroConfig,
@@ -131,18 +154,43 @@ export class CombatArena {
     bonusMaxHp = 0,
     initialRupture = 35,
     customModelUrl?: string,
+    passives?: CombatPassives,
+    carryHp?: number,
   ) {
     this.heroConfig = heroConfig;
     this.chapter = chapter;
     this.sound = sound;
-    this.bonusAtk = bonusAtk;
-    this.maxHp = heroConfig.hp + bonusMaxHp + chapter.id * 25;
-    this.hp = this.maxHp;
+    this.passives = passives ?? {
+      atbCost: 100,
+      atbRateMult: 1,
+      staggerBonusMult: 1,
+      assistCooldownMult: 1,
+      assistDamageMult: 1,
+      assistHeal: 0,
+      allOutDamageMult: 1,
+      endureOnce: false,
+      weakHealBonus: 0,
+      lifestealOnFinisher: 0,
+      chipBonusAtk: 0,
+      chipBonusHp: 0,
+      chipDamageReduce: 0,
+    };
+    this.squadAllies = HEROES.filter((h) => h.id !== heroConfig.id);
+    this.bonusAtk = bonusAtk + this.passives.chipBonusAtk;
+    this.maxHp =
+      heroConfig.hp +
+      bonusMaxHp +
+      this.passives.chipBonusHp +
+      chapter.id * 25;
+    this.hp =
+      carryHp !== undefined
+        ? Math.min(this.maxHp, Math.max(Math.round(this.maxHp * 0.35), carryHp))
+        : this.maxHp;
     this.bossMaxHp = chapter.bossMaxHp + 80;
     this.bossHp = this.bossMaxHp;
     this.rupture = Math.min(100, initialRupture);
     this.bossForm = 0;
-    this.statusText = `⚔️ FRAPPE pour charger l'ATB · 💨 ESQUIVE les zones rouges !`;
+    this.statusText = `⚔️ FRAPPE pour charger l'ATB · 🤝 SOUTIEN prêt · 💨 ESQUIVE les zones rouges !`;
 
     // Dramatic Rift Lighting
     const hemi = new THREE.HemisphereLight(0xa5b4fc, 0x2e1065, 1.15);
@@ -419,23 +467,267 @@ export class CombatArena {
     this.group.add(g);
   }
 
+  private pointsToStyleRank(pts: number): StyleRank {
+    if (pts >= 92) return "SSS";
+    if (pts >= 74) return "S";
+    if (pts >= 54) return "A";
+    if (pts >= 34) return "B";
+    if (pts >= 16) return "C";
+    return "D";
+  }
+
+  private getStyleDmgMult(): number {
+    const r = this.pointsToStyleRank(this.stylePoints);
+    if (r === "SSS") return 1.28;
+    if (r === "S") return 1.2;
+    if (r === "A") return 1.12;
+    if (r === "B") return 1.06;
+    return 1.0;
+  }
+
+  private getTotalDmgMult(): number {
+    return this.getStyleDmgMult() * (this.overdriveTimer > 0 ? 1.2 : 1.0);
+  }
+
+  private addStyle(pts: number) {
+    this.stylePoints = Math.min(100, Math.max(0, this.stylePoints + pts));
+    if (this.stylePoints > this.peakStylePoints) {
+      this.peakStylePoints = this.stylePoints;
+    }
+  }
+
   public getSnapshot(): CombatSnapshot {
+    const nextAlly =
+      this.squadAllies[this.allyCursor % Math.max(1, this.squadAllies.length)] ??
+      this.heroConfig;
     return {
       hp: Math.max(0, Math.round(this.hp)),
       maxHp: this.maxHp,
       bossHp: Math.max(0, Math.round(this.bossHp)),
       bossMaxHp: this.bossMaxHp,
       atb: Math.min(100, Math.round(this.atb)),
+      atbCost: this.passives.atbCost,
       rupture: Math.min(100, Math.round(this.rupture)),
       stagger: Math.min(100, Math.round(this.stagger)),
       bossForm: this.bossForm,
       bossCharge: Math.min(100, Math.round(this.bossCharge)),
       guarding: this.guarding,
       staggered: this.staggerTimer > 0,
+      allOutAvailable:
+        this.staggerTimer > 0 &&
+        !this.allOutUsedThisStagger &&
+        this.outcome === "fighting",
+      assistCharge: Math.min(100, Math.round(this.assistCharge)),
+      nextAllyName: nextAlly.name,
+      overdriveActive: this.overdriveTimer > 0,
       combo: this.combo,
+      styleRank: this.pointsToStyleRank(this.stylePoints),
+      peakStyleRank: this.pointsToStyleRank(this.peakStylePoints),
+      perfectDodges: this.perfectDodges,
+      allOutCount: this.allOutCount,
       statusText: this.statusText,
       outcome: this.outcome,
     };
+  }
+
+  /**
+   * Use a bought Tech Shop consumable mid-battle!
+   */
+  public useConsumable(id: ConsumableId): boolean {
+    if (this.outcome !== "fighting") return false;
+    if (id === "potion") {
+      if (this.hp >= this.maxHp) {
+        this.statusText = "🧪 PV déjà au maximum !";
+        return false;
+      }
+      this.hp = Math.min(this.maxHp, this.hp + 65);
+      this.sound.weakChime();
+      this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0x22c55e);
+      this.onFloatingPop?.({
+        text: "+65 PV",
+        subtext: "SÉRUM NANO",
+        color: "#4ade80",
+        big: true,
+        x: 0.32,
+        y: 0.44,
+      });
+      this.statusText = "🧪 Sérum Nano utilisé : +65 PV restaurés !";
+      return true;
+    }
+    if (id === "tonic") {
+      this.atb = 100;
+      this.sound.weakChime();
+      this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0x00f5d4);
+      this.onFloatingPop?.({
+        text: "ATB MAX !",
+        subtext: "EXPRESSO",
+        color: "#00f5d4",
+        big: true,
+        x: 0.32,
+        y: 0.44,
+      });
+      this.statusText = "⚡ Expresso ATB : Jauge ATB remplie à 100% !";
+      return true;
+    }
+    this.rupture = Math.min(100, this.rupture + 50);
+    this.overdriveTimer = 12.0;
+    this.sound.ruptureBoom();
+    this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0xffc300);
+    this.onFloatingPop?.({
+      text: "OVERDRIVE !",
+      subtext: "+50% ULT · +20% ATQ",
+      color: "#ffc300",
+      big: true,
+      x: 0.34,
+      y: 0.42,
+    });
+    this.statusText = "🔋 Overdrive actif (12s) : +20% ATQ & +50% Ultime !";
+    return true;
+  }
+
+  /**
+   * Persona 5 Royal Style Ally Assist (Summon Mina / Soren / Kaï for combo support!)
+   */
+  public triggerAllyAssist(): boolean {
+    if (this.outcome !== "fighting" || this.assistCharge < 100) return false;
+    this.assistCharge = 0;
+    const ally =
+      this.squadAllies[this.allyCursor % Math.max(1, this.squadAllies.length)] ??
+      this.heroConfig;
+    this.allyCursor++;
+
+    this.camMode = "skill";
+    this.camTimer = 0.72;
+    this.shakeIntensity = 0.28;
+    this.addStyle(18);
+
+    const baseDmg = Math.round(
+      (42 + this.bonusAtk * 0.85) *
+        this.passives.assistDamageMult *
+        this.getTotalDmgMult(),
+    );
+
+    if (ally.preset === "mina") {
+      const heal = 28 + this.passives.assistHeal;
+      this.hp = Math.min(this.maxHp, this.hp + heal);
+      this.bossHp = Math.max(0, this.bossHp - baseDmg);
+      this.sound.arrowVolley(true);
+      this.spawnArrowVolley(0xff6b9d);
+      this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0xff6b9d);
+      this.onCutIn?.(`🤝 SOUTIEN · MINA (+${heal} PV) !`, "#ff6b9d", ally.portrait);
+      this.onFloatingPop?.({
+        text: `-${baseDmg}`,
+        subtext: `MINA · +${heal} PV`,
+        color: "#ff6b9d",
+        big: true,
+        x: 0.52,
+        y: 0.3,
+      });
+      this.statusText = `🤝 Mina te soigne (+${heal} PV) et perce le Boss (-${baseDmg}) !`;
+    } else if (ally.preset === "soren") {
+      this.guarding = true;
+      this.guardTimer = Math.max(this.guardTimer, 2.0);
+      if (this.passives.assistHeal > 0) {
+        this.hp = Math.min(this.maxHp, this.hp + this.passives.assistHeal);
+      }
+      this.bossHp = Math.max(0, this.bossHp - baseDmg);
+      if (this.staggerTimer <= 0) {
+        this.stagger = Math.min(
+          100,
+          this.stagger + Math.round(36 * this.passives.assistDamageMult),
+        );
+      }
+      this.sound.shockwave(true);
+      this.spawnShockwave(0x38bdf8);
+      this.onCutIn?.("🤝 SOUTIEN · SOREN (BRISE-GARDE) !", "#38bdf8", ally.portrait);
+      this.onFloatingPop?.({
+        text: `-${baseDmg}`,
+        subtext: "SOREN · +CHOC & BOUCLIER",
+        color: "#38bdf8",
+        big: true,
+        x: 0.52,
+        y: 0.3,
+      });
+      this.statusText = `🤝 Soren déchaîne un mur de choc (-${baseDmg}) et te protège !`;
+    } else {
+      const kaiDmg = Math.round(baseDmg * 1.25);
+      this.bossHp = Math.max(0, this.bossHp - kaiDmg);
+      this.atb = Math.min(100, this.atb + 24 * this.passives.atbRateMult);
+      if (this.passives.assistHeal > 0) {
+        this.hp = Math.min(this.maxHp, this.hp + this.passives.assistHeal);
+      }
+      this.sound.slash(true);
+      this.spawnSlashVfx(0x00f5d4);
+      this.onCutIn?.("🤝 SOUTIEN · KAÏ (LAME ÉCLAIR) !", "#00f5d4", ally.portrait);
+      this.onFloatingPop?.({
+        text: `-${kaiDmg}`,
+        subtext: "KAÏ · +24 ATB",
+        color: "#00f5d4",
+        big: true,
+        x: 0.52,
+        y: 0.3,
+      });
+      this.statusText = `🤝 Kaï traverse l'arène en éclair (-${kaiDmg} & +24 ATB) !`;
+    }
+
+    this.combo += 2;
+    this.comboDecayTimer = 4.2;
+    this.bossHitFlash = 0.3;
+    this.checkBossStaggerAndVictory();
+    return true;
+  }
+
+  /**
+   * Persona 5 Royal ALL-OUT ATTACK (Assaut Général) when Boss is Staggered!
+   */
+  public executeAllOutAttack(): boolean {
+    if (
+      this.outcome !== "fighting" ||
+      this.staggerTimer <= 0 ||
+      this.allOutUsedThisStagger
+    ) {
+      return false;
+    }
+    this.allOutUsedThisStagger = true;
+    this.allOutCount++;
+    this.attackAnimDur = 1.05;
+    this.attackAnimTimer = 1.05;
+    this.camMode = "rupture";
+    this.camTimer = 1.25;
+    this.slowMoTimer = 0.28;
+    this.shakeIntensity = 0.62;
+    this.clearHazards();
+    this.addStyle(30);
+    this.combo += 4;
+    this.comboDecayTimer = 4.5;
+
+    const dmg = Math.round(
+      (118 + this.heroConfig.bonusDmg * 1.4 + this.bonusAtk * 1.45) *
+        this.passives.allOutDamageMult *
+        this.passives.staggerBonusMult *
+        this.getTotalDmgMult(),
+    );
+    this.bossHp = Math.max(0, this.bossHp - dmg);
+    this.bossHitFlash = 0.65;
+    this.rupture = Math.min(100, this.rupture + 22);
+    this.sound.ruptureBoom();
+
+    this.onCutIn?.("💥 ASSAUT GÉNÉRAL !", "#ff2a6d", this.heroConfig.portrait);
+    this.spawnSlashVfx(0x00f5d4);
+    this.spawnSlashVfx(0xffc300);
+    this.spawnRuptureBeams();
+
+    this.onFloatingPop?.({
+      text: `-${dmg}`,
+      subtext: "💥 ASSAUT GÉNÉRAL !",
+      color: "#ffc300",
+      big: true,
+      x: 0.5,
+      y: 0.24,
+    });
+    this.statusText = `💥 ASSAUT GÉNÉRAL DE L'ESCOUADE ! -${dmg} DÉGÂTS DÉVASTATEURS !`;
+    this.checkBossStaggerAndVictory();
+    return true;
   }
 
   /**
@@ -499,17 +791,29 @@ export class CombatArena {
       const base =
         (isFinisher ? 20 : 12) +
         Math.round((this.heroConfig.bonusDmg + this.bonusAtk) * 0.45);
-      const dmg = Math.round(this.staggerTimer > 0 ? base * 1.55 : base);
+      const stagMult =
+        this.staggerTimer > 0 ? 1.55 * this.passives.staggerBonusMult : 1;
+      const dmg = Math.round(base * stagMult * this.getTotalDmgMult());
 
       this.bossHp = Math.max(0, this.bossHp - dmg);
       this.bossHitFlash = 0.14;
-      this.atb = Math.min(100, this.atb + (isFinisher ? 26 : 18));
+      this.atb = Math.min(
+        100,
+        this.atb + (isFinisher ? 26 : 18) * this.passives.atbRateMult,
+      );
       this.rupture = Math.min(100, this.rupture + (isFinisher ? 11 : 7));
       if (this.staggerTimer <= 0) {
         this.stagger = Math.min(100, this.stagger + (isFinisher ? 12 : 7));
       }
+      if (isFinisher && this.passives.lifestealOnFinisher > 0) {
+        this.hp = Math.min(
+          this.maxHp,
+          this.hp + this.passives.lifestealOnFinisher,
+        );
+      }
       this.combo++;
       this.comboDecayTimer = 3.5;
+      this.addStyle(isFinisher ? 10 : 5);
       this.shakeIntensity = isFinisher ? 0.18 : 0.08;
       this.sound.slash(isFinisher);
       this.spawnSlashVfx(isFinisher ? 0xffc300 : 0x00f5d4);
@@ -528,9 +832,12 @@ export class CombatArena {
       // Too far: fire a quick ranged energy bolt while closing in!
       this.sound.arrowVolley(false);
       this.spawnArrowVolley(0x00f5d4);
-      const dmg = 8 + Math.round(this.bonusAtk * 0.25);
+      const dmg = Math.round(
+        (8 + Math.round(this.bonusAtk * 0.25)) * this.getTotalDmgMult(),
+      );
       this.bossHp = Math.max(0, this.bossHp - dmg);
-      this.atb = Math.min(100, this.atb + 12);
+      this.atb = Math.min(100, this.atb + 12 * this.passives.atbRateMult);
+      this.addStyle(3);
       this.onFloatingPop?.({
         text: `-${dmg}`,
         color: "#94a3b8",
@@ -550,11 +857,11 @@ export class CombatArena {
   }
 
   /**
-   * Tactical ATB Skill (Costs 100 ATB -> Massive Damage + Huge Stagger Break on Weakness!)
+   * Tactical ATB Skill (Costs 100 ATB, or 85 with Strategia Rank 2!)
    */
   public executeMove(moveIndex: 0 | 1 | 2) {
-    if (this.outcome !== "fighting" || this.atb < 100) return;
-    this.atb = 0;
+    if (this.outcome !== "fighting" || this.atb < this.passives.atbCost) return;
+    this.atb = Math.max(0, this.atb - this.passives.atbCost);
     this.guarding = false;
     this.guardTimer = 0;
     this.hero.setWeaponMode(moveIndex);
@@ -573,7 +880,10 @@ export class CombatArena {
     let dmg = weak
       ? 52 + this.heroConfig.bonusDmg + this.bonusAtk
       : 18 + Math.round(this.bonusAtk * 0.4);
-    if (this.staggerTimer > 0) dmg = Math.round(dmg * 1.5);
+    if (this.staggerTimer > 0) {
+      dmg = Math.round(dmg * 1.5 * this.passives.staggerBonusMult);
+    }
+    dmg = Math.round(dmg * this.getTotalDmgMult());
 
     this.bossHp = Math.max(0, this.bossHp - dmg);
     this.bossHitFlash = 0.28;
@@ -596,14 +906,16 @@ export class CombatArena {
     if (weak) {
       this.combo += 2;
       this.comboDecayTimer = 4.0;
+      this.addStyle(18);
       this.rupture = Math.min(100, this.rupture + 30);
       if (this.staggerTimer <= 0) {
         this.stagger = Math.min(100, this.stagger + 48);
       }
       this.shakeIntensity = 0.34;
       this.slowMoTimer = 0.22;
-      if (this.heroConfig.healOnWeak > 0) {
-        this.hp = Math.min(this.maxHp, this.hp + this.heroConfig.healOnWeak);
+      const weakHeal = this.heroConfig.healOnWeak + this.passives.weakHealBonus;
+      if (weakHeal > 0) {
+        this.hp = Math.min(this.maxHp, this.hp + weakHeal);
       }
       this.onFloatingPop?.({
         text: `-${dmg}`,
@@ -633,7 +945,7 @@ export class CombatArena {
   public executeRupture() {
     if (this.outcome !== "fighting" || this.rupture < 100) return;
     this.rupture = 0;
-    this.atb = 60;
+    this.atb = Math.min(100, this.atb + 60);
     this.attackAnimDur = 1.1;
     this.attackAnimTimer = 1.1;
     this.camMode = "rupture";
@@ -641,10 +953,13 @@ export class CombatArena {
     this.shakeIntensity = 0.55;
     this.staggerTimer = 6.0;
     this.stagger = 100;
+    this.allOutUsedThisStagger = false;
     this.clearHazards();
+    this.addStyle(24);
 
     const dmg = Math.round(
-      105 + this.heroConfig.bonusDmg * 1.5 + this.bonusAtk * 1.5,
+      (105 + this.heroConfig.bonusDmg * 1.5 + this.bonusAtk * 1.5) *
+        this.getTotalDmgMult(),
     );
     this.bossHp = Math.max(0, this.bossHp - dmg);
     this.bossHitFlash = 0.6;
@@ -661,7 +976,7 @@ export class CombatArena {
       x: 0.52,
       y: 0.26,
     });
-    this.statusText = "🔥 BOSS EN CHOC ! Enchaîne tes combos et compétences (x1.5 CRIT) !";
+    this.statusText = "🔥 BOSS EN CHOC ! Déclenche l'ASSAUT GÉNÉRAL !";
     this.checkBossStaggerAndVictory();
   }
 
@@ -677,19 +992,22 @@ export class CombatArena {
     }
 
     if (this.stagger >= 100 && this.staggerTimer <= 0) {
-      this.staggerTimer = 5.5;
+      this.staggerTimer = 5.8;
+      this.allOutUsedThisStagger = false;
       this.clearHazards();
       this.sound.weakChime();
       this.slowMoTimer = 0.3;
+      this.addStyle(16);
       this.onFloatingPop?.({
         text: "CHOC !",
-        subtext: "DÉGÂTS x1.5",
+        subtext: "ASSAUT GÉNÉRAL PRÊT !",
         color: "#ff2a6d",
         big: true,
         x: 0.5,
         y: 0.22,
       });
-      this.statusText = "🔥 GARDE BRISÉE ! Le Boss est étourdi — lâche tout !";
+      this.statusText =
+        "🔥 GARDE BRISÉE ! Appuie sur 💥 ASSAUT GÉNÉRAL (X) !";
     }
   }
 
@@ -808,8 +1126,11 @@ export class CombatArena {
       // PERFECT DODGE REWARD!
       this.invulnTimer = 0.5;
       this.slowMoTimer = 0.35;
-      this.atb = Math.min(100, this.atb + 38);
+      this.perfectDodges++;
+      this.addStyle(22);
+      this.atb = Math.min(100, this.atb + 38 * this.passives.atbRateMult);
       this.rupture = Math.min(100, this.rupture + 28);
+      this.assistCharge = Math.min(100, this.assistCharge + 18);
       this.sound.weakChime();
       this.onFloatingPop?.({
         text: "ESQUIVE !",
@@ -819,15 +1140,19 @@ export class CombatArena {
         x: 0.34,
         y: 0.44,
       });
-      this.statusText = "⚡ ESQUIVE PARFAITE ! Ralenti + ATB & Ultime chargés !";
+      this.statusText = "⚡ ESQUIVE PARFAITE ! Ralenti + ATB, Style & Ultime chargés !";
       return;
     }
 
-    let dmg = Math.max(8, baseDmg - this.heroConfig.damageReduce);
+    let dmg = Math.max(
+      8,
+      baseDmg - this.heroConfig.damageReduce - this.passives.chipDamageReduce,
+    );
     if (this.guarding) {
       dmg = Math.max(4, Math.round(dmg * 0.25));
       this.rupture = Math.min(100, this.rupture + 22);
-      this.atb = Math.min(100, this.atb + 20);
+      this.atb = Math.min(100, this.atb + 20 * this.passives.atbRateMult);
+      this.addStyle(10);
       this.sound.uiClick();
       this.onFloatingPop?.({
         text: `-${dmg}`,
@@ -839,6 +1164,7 @@ export class CombatArena {
       this.statusText = "🛡️ Bien paré ! +22% Ultime !";
     } else {
       this.combo = 0;
+      this.addStyle(-28);
       this.shakeIntensity = 0.28;
       this.sound.hitPlayer();
       this.onFloatingPop?.({
@@ -848,17 +1174,34 @@ export class CombatArena {
         x: 0.34,
         y: 0.48,
       });
-      this.statusText = "💥 Touché ! Esquive (ESPACE / 💨) pour déclencher un contre !";
+      this.statusText = "💥 Touché ! Esquive (SHIFT / 💨) ou Saute (ESPACE / ⬆️) !";
     }
 
     this.hp = Math.max(0, this.hp - dmg);
     this.spawnPillarAt(originX, originZ, 0xff2a6d);
 
     if (this.hp <= 0) {
+      if (this.passives.endureOnce && !this.endureUsed) {
+        this.endureUsed = true;
+        this.hp = 1;
+        this.invulnTimer = 1.6;
+        this.sound.weakChime();
+        this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0xffb703);
+        this.onFloatingPop?.({
+          text: "1 PV !",
+          subtext: "ESPRIT REBELLE (NOX)",
+          color: "#ffb703",
+          big: true,
+          x: 0.36,
+          y: 0.4,
+        });
+        this.statusText = "★ ESPRIT REBELLE ! Le lien avec Nox t'empêche de tomber !";
+        return;
+      }
       this.outcome = "defeat";
       this.clearHazards();
       this.statusText =
-        "K.O. ! Retourne t'entraîner sur la Place ou faire une Code Review à l'École !";
+        "K.O. ! Passe à la Boutique Tech ou entraîne-toi sur la Place !";
     }
   }
 
@@ -989,8 +1332,18 @@ export class CombatArena {
     }
 
     if (this.outcome === "fighting") {
-      // Passive ATB trickle + active charge via real-time hits & dodges!
-      this.atb = Math.min(100, this.atb + dt * 14);
+      // Passive ATB trickle + Ally Assist recharge + Overdrive countdown!
+      this.atb = Math.min(100, this.atb + dt * 14 * this.passives.atbRateMult);
+      this.assistCharge = Math.min(
+        100,
+        this.assistCharge + dt * (8.5 / this.passives.assistCooldownMult),
+      );
+      if (this.overdriveTimer > 0) {
+        this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
+      }
+      if (this.comboDecayTimer <= 0 && this.stylePoints > 0) {
+        this.stylePoints = Math.max(0, this.stylePoints - dt * 5.5);
+      }
 
       if (this.guardTimer > 0) {
         this.guardTimer -= dt;
@@ -999,7 +1352,7 @@ export class CombatArena {
 
       if (this.staggerTimer > 0) {
         this.staggerTimer -= dt;
-        this.stagger = Math.max(0, (this.staggerTimer / 5.5) * 100);
+        this.stagger = Math.max(0, (this.staggerTimer / 5.8) * 100);
         this.bossCharge = 0;
       } else {
         this.hazardCooldown -= dt;
@@ -1009,7 +1362,7 @@ export class CombatArena {
         );
         if (this.hazardCooldown <= 0) {
           this.spawnBossHazard();
-          this.hazardCooldown = Math.max(2.3, 3.5 - this.chapter.id * 0.4);
+          this.hazardCooldown = Math.max(2.1, 3.5 - this.chapter.id * 0.35);
         }
       }
     }
@@ -1114,8 +1467,10 @@ export class CombatArena {
         if (!h.resolved && Math.abs(d - h.radius) < 0.72) {
           h.resolved = true;
           if (this.heroPos.y > 0.62) {
-            this.atb = Math.min(100, this.atb + 28);
+            this.atb = Math.min(100, this.atb + 28 * this.passives.atbRateMult);
             this.rupture = Math.min(100, this.rupture + 18);
+            this.assistCharge = Math.min(100, this.assistCharge + 14);
+            this.addStyle(20);
             this.sound.weakChime();
             this.onFloatingPop?.({
               text: "SAUT !",
@@ -1125,7 +1480,7 @@ export class CombatArena {
               x: 0.34,
               y: 0.42,
             });
-            this.statusText = "🦘 SAUT PARFAIT PAR-DESSUS L'ONDE ! +28 ATB !";
+            this.statusText = "🦘 SAUT PARFAIT PAR-DESSUS L'ONDE ! +28 ATB & STYLE !";
           } else {
             this.applyBossHitToPlayer(
               18 + this.chapter.id * 5,

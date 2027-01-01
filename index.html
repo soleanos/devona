@@ -35,6 +35,9 @@
       </div>
     </div>
 
+    <!-- Accessible Notification & Trophy Toast Region -->
+    <div id="toast-region" class="toast-region" popover="manual" role="region" aria-label="Notifications" aria-live="polite"></div>
+
     <!-- Unified Safe-Area Top Utility Bar -->
     <header id="top-bar">
       <div class="brand-chip" id="brand-chip">DEVONA <span>3D</span></div>
@@ -52,10 +55,10 @@
           id="btn-notebook"
           class="hud-nav-btn hidden"
           type="button"
-          aria-label="Ouvrir les missions Code Review"
+          aria-label="Ouvrir le Carnet (Cours, Boutique, Liens et Succès)"
         >
-          <span class="nav-ico" aria-hidden="true">📚</span>
-          <span class="nav-lbl">COURS</span>
+          <span class="nav-ico" aria-hidden="true">📖</span>
+          <span class="nav-lbl">CARNET</span>
         </button>
         <button
           id="btn-sound"
@@ -85,8 +88,8 @@
           <div class="title-kicker">ACTION-JRPG 3D · PLANNING &amp; DONJONS</div>
           <h1 class="title-logo">DEVONA</h1>
           <p class="title-sub">
-            Explore l'Académie en 3D, patche de vrais bugs en classe et affronte
-            les Boss de la Faille en temps réel.
+            Explore l'Académie en 3D, patche de vrais bugs en classe, forge des liens
+            façon Persona et affronte les Boss en temps réel.
           </p>
         </div>
 
@@ -99,6 +102,9 @@
             </button>
             <button id="btn-start-boss" class="cta-secondary" type="button">
               🔥 BOSS DIRECT
+            </button>
+            <button id="btn-start-rush" class="cta-rush" type="button">
+              👑 BOSS RUSH
             </button>
           </div>
 
@@ -115,6 +121,9 @@
             <span id="custom-model-status" class="import-hint"
               >Avatar VRoid 3D actif</span
             >
+            <button id="btn-reset-save" class="reset-save-btn hidden" type="button">
+              🔄 Nouvelle partie
+            </button>
           </div>
         </div>
       </div>
@@ -141,6 +150,18 @@
           🎯 Objectif : Cours à l'École (+15 ATQ) ou Cristal 3D
         </div>
       </div>
+
+      <!-- Live 3D Campus Minimap Radar (Tap to open Fast-Travel Map) -->
+      <button
+        id="campus-radar-wrap"
+        class="campus-radar-btn"
+        type="button"
+        aria-label="Mini-carte radar du Campus (cliquer pour ouvrir la carte)"
+        title="Mini-carte radar"
+      >
+        <canvas id="campus-radar-canvas" width="144" height="144"></canvas>
+        <span class="radar-north" aria-hidden="true">N</span>
+      </button>
 
       <!-- ERGONOMIC RIGHT-THUMB RADIAL PAD (Touch / Mobile Campus & Training) -->
       <div id="campus-action-pad" class="campus-radial-pad touch-only">
@@ -355,17 +376,38 @@
         </div>
       </div>
 
-      <!-- Revision Notebook Modal (📚 COURS) -->
+      <!-- Unified Tabbed Carnet Modal (Cours / Boutique / Liens / Succès) -->
       <div id="notebook-modal" class="hidden" role="dialog" aria-modal="true">
-        <div class="lesson-card">
+        <div class="lesson-card carnet-card">
           <div class="map-header">
             <div>
-              <div class="result-kicker">MISSIONS CODE REVIEW · DEVONA</div>
-              <h2>TOUS LES INCIDENTS DEV</h2>
+              <div class="result-kicker">CARNET DEVONA · <span id="carnet-credits-pill">¥150</span></div>
+              <h2 id="carnet-heading">COURS &amp; PROGRESSION</h2>
             </div>
-            <button id="btn-notebook-close" class="modal-close-btn" type="button" aria-label="Fermer">✕</button>
+            <button id="btn-notebook-close" class="modal-close-btn" type="button" aria-label="Fermer le carnet">✕</button>
           </div>
-          <div id="notebook-list" class="notebook-list"></div>
+          <div class="carnet-tabs" role="tablist" aria-label="Sections du carnet">
+            <button class="carnet-tab active" data-tab="courses" role="tab" aria-selected="true" type="button">📚 Cours</button>
+            <button class="carnet-tab" data-tab="shop" role="tab" aria-selected="false" type="button">🛒 Boutique</button>
+            <button class="carnet-tab" data-tab="confidants" role="tab" aria-selected="false" type="button">🤝 Liens</button>
+            <button class="carnet-tab" data-tab="trophies" role="tab" aria-selected="false" type="button">🏆 Succès</button>
+          </div>
+          <div id="carnet-pane-courses" class="carnet-pane">
+            <button id="btn-open-chrono-from-carnet" class="chrono-banner-btn" type="button">
+              <span>⏱️ <strong>DÉFI CHRONO DEV (60s)</strong> — Quiz express dev · +ATQ &amp; Crédits ¥</span>
+              <span class="chrono-best-tag" id="carnet-chrono-best">Record : 0 pts</span>
+            </button>
+            <div id="notebook-list" class="notebook-list"></div>
+          </div>
+          <div id="carnet-pane-shop" class="carnet-pane hidden">
+            <div id="shop-content" class="shop-content"></div>
+          </div>
+          <div id="carnet-pane-confidants" class="carnet-pane hidden">
+            <div id="confidant-list" class="confidant-list"></div>
+          </div>
+          <div id="carnet-pane-trophies" class="carnet-pane hidden">
+            <div id="trophy-list" class="trophy-list"></div>
+          </div>
         </div>
       </div>
 
@@ -383,26 +425,95 @@
             <button class="map-loc" data-zone="plaza" type="button">
               <span class="loc-tag cyan">ACTION 3D</span>
               <strong>🏛️ PLACE CENTRALE</strong>
-              <small>Cristal d'Entraînement (3 Défis · +ATQ &amp; PV)</small>
+              <small>Cristal (3 Défis), Boutique Tech &amp; Allié</small>
             </button>
             <button class="map-loc" data-zone="school" type="button">
               <span class="loc-tag sky">CODE REVIEW</span>
               <strong>🏫 L'ÉCOLE</strong>
-              <small>Chasse aux bugs avec Strategia (+15 ATQ)</small>
+              <small>10 PRs de dev, Défi Chrono &amp; Strategia</small>
             </button>
             <button class="map-loc" data-zone="hideout" type="button">
               <span class="loc-tag gold">SOCIAL</span>
               <strong>☕ REPAIRE CAFÉ</strong>
-              <small>Terrasse avec Nox (+20 PV &amp; +20% Ultime)</small>
+              <small>Lien Nox (Passif Endure) &amp; Réunion Donjon</small>
             </button>
             <button class="map-loc map-dungeon" id="map-go-dungeon" type="button">
               <span class="loc-tag crimson">BOSS 3D</span>
               <strong>🔥 INFILTRER LE DONJON</strong>
               <small id="map-dungeon-sub">Affronter l'Hydre Polymorphe !</small>
             </button>
+            <button class="map-loc map-shop-quick" id="map-open-shop" type="button">
+              <span class="loc-tag gold">BOUTIQUE</span>
+              <strong>🛒 BOUTIQUE TECH &amp; PUCES</strong>
+              <small id="map-shop-sub">Sérums, Expresso ATB &amp; Puces Cyber</small>
+            </button>
+            <button class="map-loc map-rush-quick" id="map-go-rush" type="button">
+              <span class="loc-tag crimson">INFINI</span>
+              <strong>👑 MODE BOSS RUSH</strong>
+              <small id="map-rush-sub">Vagues de Boss infinies · Record : 0</small>
+            </button>
           </div>
         </div>
       </div>
+
+      <!-- Native <dialog> for Persona 5 Style Confidant Scenes -->
+      <dialog id="confidant-dialog" class="game-dialog" closedby="any" aria-labelledby="conf-title">
+        <div class="dialog-shell conf-shell">
+          <div class="map-header">
+            <div class="conf-head">
+              <img id="conf-portrait" src="assets/art/p4.webp" alt="" />
+              <div>
+                <div class="result-kicker" id="conf-arcana">★ L'ÉTOILE · RANG 1</div>
+                <h1 id="conf-title" class="dialog-h1">Nox</h1>
+              </div>
+            </div>
+            <button id="btn-conf-close" class="modal-close-btn" type="button" aria-label="Fermer le dialogue">✕</button>
+          </div>
+          <div class="conf-scene-title" id="conf-scene-title">Café de Minuit</div>
+          <p class="conf-prompt" id="conf-prompt"></p>
+          <div id="conf-choices" class="conf-choices"></div>
+          <div id="conf-outcome" class="conf-outcome hidden">
+            <p id="conf-reply"></p>
+            <div class="conf-passive-box" id="conf-passive-box"></div>
+            <button id="btn-conf-confirm" class="cta-primary" type="button">
+              RENFORCER LE LIEN →
+            </button>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Native <dialog> for 60s Dev Chrono Quiz -->
+      <dialog id="chrono-dialog" class="game-dialog" closedby="any" aria-labelledby="chrono-title">
+        <div class="dialog-shell chrono-shell">
+          <div class="map-header">
+            <div>
+              <div class="result-kicker">DÉFI CHRONO DEV · 60 SECONDES</div>
+              <h1 id="chrono-title" class="dialog-h1">QUIZ EXPRESS DEV</h1>
+            </div>
+            <button id="btn-chrono-close" class="modal-close-btn" type="button" aria-label="Fermer le défi chrono">✕</button>
+          </div>
+          <div class="chrono-stats-bar">
+            <div class="tr-stat"><small>TEMPS</small><strong id="chrono-timer">60.0s</strong></div>
+            <div class="tr-stat"><small>SCORE</small><strong id="chrono-score">0</strong></div>
+            <div class="tr-stat"><small>SÉRIE</small><strong id="chrono-streak">x1</strong></div>
+            <div class="tr-stat"><small>QUESTION</small><strong id="chrono-count">1 / 12</strong></div>
+          </div>
+          <div id="chrono-play-area">
+            <span class="lesson-badge" id="chrono-tag">ASYNC / JS</span>
+            <p class="chrono-question" id="chrono-question"></p>
+            <div id="chrono-choices" class="chrono-choices"></div>
+            <div id="chrono-feedback" class="review-hint-bar hidden"></div>
+          </div>
+          <div id="chrono-result-area" class="quiz-feedback hidden">
+            <strong id="chrono-res-title">🏆 DÉFI TERMINÉ !</strong>
+            <p id="chrono-res-desc"></p>
+            <div class="result-actions">
+              <button id="btn-chrono-claim" class="cta-primary" type="button">RÉCUPÉRER LES BONUS →</button>
+              <button id="btn-chrono-retry" class="cta-secondary" type="button">REJOUER 🔁</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
     </section>
 
     <!-- DYNAMIC FLOATING LEFT-THUMB JOYSTICK ZONE (Touch devices ONLY) -->
@@ -420,7 +531,10 @@
         <div class="hero-stats">
           <div class="hero-name-row">
             <strong id="hud-hero-name">KAÏ</strong>
-            <span id="hud-combo-badge" class="combo-badge hidden">x2</span>
+            <div class="hero-badges">
+              <span id="hud-style-rank" class="style-rank-badge rank-D" title="Rang de Style">D</span>
+              <span id="hud-combo-badge" class="combo-badge hidden">x2</span>
+            </div>
           </div>
           <div class="stat-line">
             <small>PV</small>
@@ -450,7 +564,7 @@
       <div class="boss-hud">
         <div class="boss-header">
           <div class="boss-title-wrap">
-            <span class="boss-tag">BOSS</span>
+            <span class="boss-tag" id="boss-tag-badge">BOSS</span>
             <h2 id="boss-name">HYDRE POLYMORPHE</h2>
           </div>
           <div class="boss-form-pill" id="boss-form-pill">AU SOL</div>
@@ -473,14 +587,59 @@
         ⚔️ Frappe pour charger l'ATB · Saute ou Esquive les ondes rouges !
       </div>
 
+      <!-- Persona 5 Royal ALL-OUT ATTACK Callout Button (Appears ONLY when Boss is in CHOC!) -->
+      <button id="cmd-allout" class="allout-cta hidden" type="button" aria-label="Déclencher l'Assaut Général">
+        <span class="allout-ico" aria-hidden="true">💥</span>
+        <span class="allout-copy">ASSAUT GÉNÉRAL !</span>
+        <span class="key-cap">X</span>
+      </button>
+
+      <!-- Left-Edge Combat Utility Strip: Ally Assist + Bought Shop Consumables -->
+      <div id="combat-util-strip" class="combat-util-strip" aria-label="Soutien d'équipe et objets">
+        <button id="cmd-assist" class="util-pill assist-pill" type="button" aria-label="Appeler un allié en soutien">
+          <span class="key-cap">V</span>
+          <span class="util-ico" aria-hidden="true">🤝</span>
+          <span class="util-meta">
+            <strong id="assist-name-lbl">MINA</strong>
+            <small id="assist-pct-lbl">PRÊT</small>
+          </span>
+        </button>
+        <button id="cmd-item-potion" class="util-pill item-pill" type="button" aria-label="Utiliser un Sérum Nano (+65 PV)">
+          <span class="key-cap">H</span>
+          <span class="util-ico" aria-hidden="true">🧪</span>
+          <span class="util-meta">
+            <strong>SOIN</strong>
+            <small id="item-cnt-potion">x1</small>
+          </span>
+        </button>
+        <button id="cmd-item-tonic" class="util-pill item-pill" type="button" aria-label="Utiliser un Expresso ATB">
+          <span class="key-cap">T</span>
+          <span class="util-ico" aria-hidden="true">⚡</span>
+          <span class="util-meta">
+            <strong>ATB</strong>
+            <small id="item-cnt-tonic">x0</small>
+          </span>
+        </button>
+        <button id="cmd-item-overdrive" class="util-pill item-pill" type="button" aria-label="Utiliser une Cellule Overdrive">
+          <span class="key-cap">U</span>
+          <span class="util-ico" aria-hidden="true">🔋</span>
+          <span class="util-meta">
+            <strong>BOOST</strong>
+            <small id="item-cnt-overdrive">x0</small>
+          </span>
+        </button>
+      </div>
+
       <div class="pc-controls-hint">
         <span><b>ZQSD</b> Bouger</span>
         <span><b>ESPACE</b> Saut</span>
         <span><b>SHIFT</b> Esquive</span>
-        <span><b>CLIC / J</b> Combo</span>
+        <span><b>CLIC/J</b> Combo</span>
         <span><b>1·2·3</b> ATB</span>
-        <span><b>G</b> Garde</span>
+        <span><b>V</b> Soutien</span>
+        <span><b>X</b> Assaut</span>
         <span><b>R</b> Ultime</span>
+        <span><b>H·T·U</b> Sac</span>
       </div>
 
       <!-- ERGONOMIC DUAL-ARC RADIAL ACTION WHEEL (Bottom-Right Thumb Zone!) -->

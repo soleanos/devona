@@ -203,6 +203,53 @@ export const CHAPTERS: BossChapter[] = [
       },
     ],
     victoryLine:
-      "Incroyable ! Tu as purifié le Palais du Néant et sauvé l'Académie Devona !",
+      "Incroyable ! Tu as purifié le Palais du Néant — la Citadelle du Monolithe s'ouvre !",
+  },
+  {
+    id: 2,
+    palaceName: "DONJON 3 · CITADELLE DU MONOLITHE",
+    bossName: "ARCHITECTE CORROMPU",
+    bossMaxHp: 410,
+    deadlineDays: 6,
+    forms: [
+      {
+        name: "AU SOL",
+        shortCue: "Utilise 🗡️ ÉPÉE !",
+        color: 0x00f5d4,
+        colorHex: "#00f5d4",
+        elevation: 0.3,
+      },
+      {
+        name: "EN VOL",
+        shortCue: "Utilise 🏹 ARC !",
+        color: 0xffc300,
+        colorHex: "#ffc300",
+        elevation: 3.6,
+      },
+      {
+        name: "BOUCLIER",
+        shortCue: "Utilise 💥 CHOC !",
+        color: 0xf43f5e,
+        colorHex: "#fb7185",
+        elevation: 1.7,
+      },
+    ],
+    victoryLine:
+      "Légendaire ! Tu as brisé l'Architecte Corrompu et libéré toute l'Académie Devona !",
   },
 ];
+
+export function createBossRushChapter(wave: number): BossChapter {
+  const base = CHAPTERS[(wave - 1) % CHAPTERS.length];
+  const tier = Math.floor((wave - 1) / CHAPTERS.length);
+  const scaledHp = Math.round(base.bossMaxHp * (1 + (wave - 1) * 0.22));
+  return {
+    ...base,
+    id: Math.min(4, base.id + tier),
+    palaceName: `BOSS RUSH · VAGUE ${wave}`,
+    bossName: tier > 0 ? `${base.bossName} MK-${tier + 1}` : `${base.bossName} (V${wave})`,
+    bossMaxHp: scaledHp,
+    victoryLine: `Vague ${wave} sécurisée ! Prépare-toi pour la vague ${wave + 1} !`,
+  };
+}
+
