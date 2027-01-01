@@ -3806,5 +3806,63 @@ body.photo-mode #interact-prompt {
   }
 }
 
+/* Course Memo Card & 4-Theme Filter Pills (SOLID / Hexagonal / ACID / Clean Code) */
+.lesson-memo-box {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 58, 138, 0.32));
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+
+.lesson-memo-box summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #7dd3fc;
+  list-style: none;
+}
+
+.lesson-memo-box summary::-webkit-details-marker {
+  display: none;
+}
+
+.lesson-memo-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  line-height: 1.4;
+}
+
+.course-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.course-filter-pill {
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.course-filter-pill.active {
+  border-color: var(--cyan);
+  background: rgba(0, 245, 212, 0.18);
+  color: #ecfeff;
+}
+
+
 
 

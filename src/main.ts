@@ -20,8 +20,10 @@ import {
 } from "./game/data";
 import {
   CODE_REVIEW_MISSIONS,
+  COURSE_CATEGORIES,
   CodeLine,
   CodeReviewMission,
+  CourseCategory,
 } from "./game/lessons";
 import {
   SANDBOX_CHALLENGES,
@@ -177,6 +179,7 @@ class DevonaGame {
   // Carnet, Build Sub-Tab, Confidant, Sandbox IDE, Debug Rush, Campus Event & Chrono state
   private activeCarnetTab: CarnetTab = "courses";
   private activeBuildSubTab: BuildSubTab = "tree";
+  private activeCourseFilter: CourseCategory | "all" = "all";
   private activeConfidantId: ConfidantId | null = null;
   private pendingConfidantChoice: ConfidantChoice | null = null;
   private activeSandbox: SandboxChallenge = SANDBOX_CHALLENGES[0];
@@ -1665,6 +1668,21 @@ class DevonaGame {
     document.getElementById("lesson-summary")!.textContent = mission.briefing;
     document.getElementById("lesson-takeaway")!.textContent = mission.takeaway;
 
+    const memoTitle = document.getElementById("lesson-memo-title");
+    const memoList = document.getElementById("lesson-memo-list");
+    const memoBox = document.getElementById(
+      "lesson-memo-box",
+    ) as HTMLDetailsElement | null;
+    if (memoTitle) {
+      memoTitle.textContent = `📖 FICHE DE COURS · ${mission.conceptTitle}`;
+    }
+    if (memoList) {
+      memoList.innerHTML = mission.courseMemo
+        .map((pt) => `<li>${this.escapeHtml(pt)}</li>`)
+        .join("");
+    }
+    if (memoBox) memoBox.open = true;
+
     const term = document.getElementById("review-terminal")!;
     term.textContent = mission.crashLog;
     term.classList.remove("fixed");
@@ -1883,16 +1901,59 @@ class DevonaGame {
       if (drBest) drBest.textContent = `Record : ${this.stats.debugRushBestScore} pts`;
       document.getElementById("carnet-chrono-best")!.textContent =
         `Record : ${this.stats.chronoBestScore} pts`;
+
+      const filterBar = document.getElementById("course-filter-bar");
+      if (filterBar) {
+        filterBar.innerHTML = "";
+        const filters: { id: CourseCategory | "all"; label: string }[] = [
+          {
+            id: "all",
+            label: `📚 Tous (${this.completedMissions.size}/${CODE_REVIEW_MISSIONS.length})`,
+          },
+          ...COURSE_CATEGORIES.map((c) => {
+            const catItems = CODE_REVIEW_MISSIONS.filter(
+              (m) => m.category === c.id,
+            );
+            const catDone = catItems.filter((m) =>
+              this.completedMissions.has(m.id),
+            ).length;
+            return {
+              id: c.id as CourseCategory,
+              label: `${c.icon} ${c.label} (${catDone}/${catItems.length})`,
+            };
+          }),
+        ];
+        filters.forEach((f) => {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = `course-filter-pill${this.activeCourseFilter === f.id ? " active" : ""}`;
+          pill.setAttribute("data-course-cat", f.id);
+          pill.textContent = f.label;
+          pill.addEventListener("click", () => {
+            this.sound.uiClick();
+            this.activeCourseFilter = f.id;
+            this.renderCarnetTab("courses");
+          });
+          filterBar.appendChild(pill);
+        });
+      }
+
       const list = document.getElementById("notebook-list")!;
       list.innerHTML = "";
-      CODE_REVIEW_MISSIONS.forEach((m) => {
+      const visibleMissions =
+        this.activeCourseFilter === "all"
+          ? CODE_REVIEW_MISSIONS
+          : CODE_REVIEW_MISSIONS.filter(
+              (m) => m.category === this.activeCourseFilter,
+            );
+      visibleMissions.forEach((m) => {
         const done = this.completedMissions.has(m.id);
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = `nb-item${done ? "" : " locked"}`;
         btn.innerHTML = `
-          <strong>${done ? "✅" : "🐛"} ${m.title}</strong>
-          <small>${m.tag} · ${m.filename} — ${done ? "Mission réussie · Rejouer (+35 XP · +¥60)" : "Bug actif · +15 ATQ, +95 XP & +¥200"}</small>
+          <strong>${done ? "✅" : "📖"} ${m.title}</strong>
+          <small>${m.tag} · ${m.filename} — ${done ? "Cours validé · Réviser (+35 XP · +¥60)" : "Fiche + Exercice · +15 ATQ, +95 XP & +¥200"}</small>
         `;
         btn.addEventListener("click", () => {
           this.toggleNotebook(false);

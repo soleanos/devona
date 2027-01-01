@@ -1620,140 +1620,148 @@ export function computeDevRank(
 
 export const CHRONO_QUESTIONS: ChronoQuestion[] = [
   {
-    tag: "ASYNC / JS",
-    question:
-      "Comment lancer 3 requêtes fetch indépendantes en parallèle et attendre toutes leurs réponses ?",
-    choices: [
-      "await Promise.all([f1(), f2(), f3()])",
-      "await f1(); await f2(); await f3();",
-      "Promise.race([f1(), f2(), f3()])",
-    ],
-    correctIdx: 0,
-    why: "Promise.all() exécute toutes les promesses en parallèle, alors que des await successifs les sérialisent.",
-  },
-  {
-    tag: "SÉCURITÉ SQL",
-    question:
-      "Quelle pratique empêche efficacement une attaque par Injection SQL ?",
-    choices: [
-      "Supprimer les espaces avec .trim()",
-      "Utiliser des requêtes paramétrées (prepared statements)",
-      "Encoder la requête en Base64",
-    ],
-    correctIdx: 1,
-    why: "Les requêtes paramétrées séparent strictement le code SQL des données utilisateur.",
-  },
-  {
-    tag: "PATTERN STRATEGY",
-    question:
-      "Quel est le principal avantage du pattern Strategy par rapport à un gros switch/if ?",
-    choices: [
-      "Il supprime le besoin d'interfaces",
-      "Ajouter un nouveau comportement ne modifie pas la classe appelante (Open/Closed)",
-      "Il rend le code toujours 10x plus rapide en RAM",
-    ],
-    correctIdx: 1,
-    why: "Strategy respecte le principe Open/Closed : on ajoute une nouvelle classe implémentant l'interface sans casser l'existant.",
-  },
-  {
-    tag: "HEXAGONALE",
-    question:
-      "En Architecture Hexagonale, qui dépend de qui ?",
-    choices: [
-      "Le Domaine importe directement PostgreSQL et Express",
-      "Les Adapters (SQL, HTTP) dépendent des Ports définis par le Domaine",
-      "Le Domaine hérite de la classe Database",
-    ],
-    correctIdx: 1,
-    why: "C'est l'inversion de dépendance : le cœur métier ignore la base de données et définit des Ports.",
-  },
-  {
-    tag: "TESTS UNITAIRES",
-    question:
-      "Pourquoi un test qui appelle directement new Date() est-il souvent 'flaky' (instable) ?",
-    choices: [
-      "Parce que Date n'existe pas en TypeScript",
-      "Son résultat change selon l'heure/fuseau : il faut injecter une horloge (Clock)",
-      "Parce que les tests ne peuvent pas lire la mémoire",
-    ],
-    correctIdx: 1,
-    why: "Injecter une horloge contrôlable rend le test 100% déterministe, même à minuit le 31 décembre.",
-  },
-  {
-    tag: "HTTP & REST",
-    question:
-      "Quel code HTTP indique qu'un client n'est pas authentifié (token manquant ou expiré) ?",
-    choices: ["401 Unauthorized", "404 Not Found", "502 Bad Gateway"],
-    correctIdx: 0,
-    why: "401 signifie non authentifié (identité inconnue), tandis que 403 signifie authentifié mais sans droits.",
-  },
-  {
-    tag: "GIT",
-    question:
-      "Tu veux annuler proprement un commit déjà poussé sur main sans réécrire l'historique partagé. Quelle commande ?",
-    choices: ["git reset --hard HEAD~1 && git push -f", "git revert <sha>", "git clean -fd"],
-    correctIdx: 1,
-    why: "git revert crée un nouveau commit inverse sans casser l'historique de l'équipe.",
-  },
-  {
-    tag: "TYPESCRIPT",
-    question:
-      "Quelle est la différence clé entre 'unknown' et 'any' en TypeScript ?",
-    choices: [
-      "unknown force à vérifier le type (narrowing) avant utilisation, contrairement à any",
-      "any est plus strict que unknown",
-      "Aucune différence à la compilation",
-    ],
-    correctIdx: 0,
-    why: "unknown est type-safe : TypeScript t'oblige à valider la forme de la donnée avant d'y accéder.",
-  },
-  {
-    tag: "PERFORMANCE WEB",
-    question:
-      "Que risque-t-on si on ajoute window.addEventListener(...) dans un composant sans removeEventListener au démontage ?",
-    choices: [
-      "Une fuite mémoire et des callbacks dupliqués",
-      "Le navigateur bloque CSS automatiquement",
-      "Rien, le DOM supprime tous les listeners de window",
-    ],
-    correctIdx: 0,
-    why: "Les références gardées sur window empêchent le Garbage Collector de libérer le composant.",
-  },
-  {
-    tag: "SÉCURITÉ AUTH",
-    question:
-      "Comment doit-on stocker les mots de passe utilisateurs en base de données ?",
-    choices: [
-      "En clair dans une colonne chiffrée en Base64",
-      "Hachés avec un algorithme lent et salé (Argon2 ou bcrypt)",
-      "Avec un simple MD5 sans sel",
-    ],
-    correctIdx: 1,
-    why: "Argon2 et bcrypt incluent un sel unique et un coût calculatoire résistant aux attaques par force brute.",
-  },
-  {
-    tag: "JAVA / COLLECTIONS",
-    question:
-      "Pourquoi supprimer un élément dans une ArrayList pendant une boucle for-each lance ConcurrentModificationException ?",
-    choices: [
-      "L'itérateur détecte que la structure a changé sans passer par iterator.remove() ou removeIf()",
-      "Les ArrayList sont immuables en Java",
-      "Le CPU manque de threads",
-    ],
-    correctIdx: 0,
-    why: "L'itérateur fail-fast vérifie modCount : utilise list.removeIf(...) ou iterator.remove().",
-  },
-  {
     tag: "SOLID · SRP",
     question:
-      "Que recommande le principe de Responsabilité Unique (Single Responsibility Principle) ?",
+      "Que recommande le principe S (Responsabilité Unique / SRP) ?",
     choices: [
-      "Mettre tout le programme dans un seul fichier main",
+      "Mettre tout le programme dans une seule grande classe",
       "Une classe ou un module ne doit avoir qu'une seule raison métier de changer",
-      "Une fonction ne doit contenir qu'une seule ligne",
+      "Une fonction ne doit jamais dépasser 1 ligne",
     ],
     correctIdx: 1,
-    why: "Séparer calcul métier, persistance et envoi d'e-mail rend chaque module testable et maintenable.",
+    why: "Séparer calcul métier, sauvegarde SQL et envoi d'e-mail rend chaque module simple, clair et testable.",
+  },
+  {
+    tag: "SOLID · OCP",
+    question:
+      "En quoi le pattern Strategy respecte-t-il le principe O (Ouvert / Fermé) ?",
+    choices: [
+      "Il interdit de créer de nouvelles classes",
+      "On ajoute un nouveau comportement (classe) sans modifier le code appelant existant",
+      "Il remplace toutes les interfaces par des switch",
+    ],
+    correctIdx: 1,
+    why: "Ouvert à l'extension, fermé à la modification : ajouter une nouvelle arme ou remise ne casse pas l'existant.",
+  },
+  {
+    tag: "SOLID · LSP",
+    question:
+      "Quel cas viole le principe L (Substitution de Liskov) ?",
+    choices: [
+      "Une sous-classe Pingouin hérite de OiseauVolant et lance 'Error: ne vole pas' dans voler()",
+      "Deux classes implémentent la même interface Arme",
+      "Une classe utilise un constructeur privé",
+    ],
+    correctIdx: 0,
+    why: "Un sous-type doit toujours honorer le contrat de son parent sans piéger l'appelant avec une erreur inattendue.",
+  },
+  {
+    tag: "SOLID · ISP",
+    question:
+      "Que préconise le principe I (Ségrégation d'Interfaces) ?",
+    choices: [
+      "Regrouper 30 méthodes dans une seule interface globale",
+      "Préférer plusieurs petites interfaces ciblées pour qu'une classe n'implémente que ce qui lui sert",
+      "Supprimer toutes les interfaces du projet",
+    ],
+    correctIdx: 1,
+    why: "Des interfaces fines évitent qu'un Robot soit obligé d'implémenter une méthode manger() inutile.",
+  },
+  {
+    tag: "SOLID · DIP",
+    question:
+      "Comment appliquer le principe D (Inversion de Dépendance) ?",
+    choices: [
+      "Instancier new SmtpClient() directement dans le service métier",
+      "Faire dépendre le service métier d'une interface (ex: CanalEnvoi) injectée au constructeur",
+      "Utiliser uniquement des variables globales",
+    ],
+    correctIdx: 1,
+    why: "Injecter une abstraction découple le métier de la technique et permet de mocker facilement en test.",
+  },
+  {
+    tag: "HEXAGONALE · PORTS",
+    question:
+      "En Architecture Hexagonale, dans quel sens pointent les dépendances ?",
+    choices: [
+      "Le Domaine importe directement PostgreSQL et Express",
+      "Les Adapters (SQL, HTTP) dépendent des Ports définis par le Domaine au centre",
+      "Le Domaine hérite de la classe Controller HTTP",
+    ],
+    correctIdx: 1,
+    why: "C'est le cœur de l'Hexagonale : le Domaine ignore SQL/HTTP et expose ses Ports aux Adapters extérieurs.",
+  },
+  {
+    tag: "HEXAGONALE · MAPPING",
+    question:
+      "Pourquoi un Adapter SQL ne doit-il pas renvoyer directement une ligne brute de BDD au Domaine ?",
+    choices: [
+      "Pour éviter de faire fuiter le schéma SQL (ex: password_hash) et garder le Domaine indépendant de l'ORM",
+      "Parce que SQL ne supporte pas les objets",
+      "Pour rendre les requêtes plus lentes",
+    ],
+    correctIdx: 0,
+    why: "Mapper vers une entité Domaine protège la frontière : changer de BDD n'impacte jamais les règles métier.",
+  },
+  {
+    tag: "ACID · ATOMICITÉ",
+    question:
+      "Que garantit l'Atomicité (le 'A' de ACID) lors d'un virement bancaire ?",
+    choices: [
+      "Le débit et le crédit réussissent ensemble, ou un ROLLBACK annule tout en cas d'erreur",
+      "Le virement est toujours exécuté en moins de 1ms",
+      "Les données sont compressées en ZIP",
+    ],
+    correctIdx: 0,
+    why: "Tout ou rien : impossible de débiter un compte sans créditer l'autre si une panne survient entre les deux.",
+  },
+  {
+    tag: "ACID · COHÉRENCE",
+    question:
+      "Comment une BDD SQL garantit-elle la Cohérence (le 'C' de ACID) sur un stock ?",
+    choices: [
+      "En laissant le frontend vérifier le stock",
+      "Avec des contraintes en base : CHECK (stock >= 0), NOT NULL, UNIQUE et FOREIGN KEY",
+      "En vidant la table chaque soir",
+    ],
+    correctIdx: 1,
+    why: "Les contraintes SQL empêchent toute transaction de laisser la base dans un état invalide ou corrompu.",
+  },
+  {
+    tag: "ACID · ISOLATION",
+    question:
+      "Deux joueurs achètent le dernier objet (stock=1) au même instant. Quelle technique garantit l'Isolation ('I') ?",
+    choices: [
+      "Un simple SELECT puis un UPDATE sans verrou",
+      "Verrouiller la ligne avec SELECT ... FOR UPDATE ou un UPDATE atomique WHERE stock >= 1",
+      "Ajouter un console.log() entre les deux requêtes",
+    ],
+    correctIdx: 1,
+    why: "FOR UPDATE sérialise l'accès sur la ligne concernée et empêche la double vente (Lost Update).",
+  },
+  {
+    tag: "ACID · DURABILITÉ",
+    question:
+      "Que garantit la Durabilité (le 'D' de ACID) une fois qu'un COMMIT réussit ?",
+    choices: [
+      "Les données validées survivent même à un crash serveur grâce au journal disque (WAL)",
+      "Les données ne sont gardées qu'en RAM temporaire",
+      "La table ne peut plus jamais être modifiée",
+    ],
+    correctIdx: 0,
+    why: "Après un COMMIT confirmé, le SGBD a écrit la transaction sur stockage persistant (Write-Ahead Log).",
+  },
+  {
+    tag: "CLEAN CODE",
+    question:
+      "Quelle pratique Clean Code élimine la 'Pyramide de la mort' (if imbriqués) et les bugs cachés ?",
+    choices: [
+      "Des garde-clauses (Early Return), des noms explicites et zéro mutation des paramètres",
+      "Des variables d'une lettre (a, b, c) et des blocs catch {} vides",
+      "Remplacer toutes les constantes par des nombres bruts (86400, 0.85)",
+    ],
+    correctIdx: 0,
+    why: "Early Return aplatit le flux, les noms révèlent l'intention et l'immutabilité évite les effets de bord.",
   },
 ];
 

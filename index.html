@@ -345,6 +345,11 @@
             ❌ FAIL CombatTest — Crash serveur
           </div>
 
+          <details id="lesson-memo-box" class="lesson-memo-box" open>
+            <summary id="lesson-memo-title">📖 FICHE DE COURS · L'essentiel à retenir</summary>
+            <ul id="lesson-memo-list" class="lesson-memo-list"></ul>
+          </details>
+
           <p class="lesson-summary" id="lesson-summary"></p>
 
           <div class="ide-window">
@@ -361,7 +366,7 @@
 
           <div id="review-patch-box" class="patch-box hidden">
             <div class="patch-issue" id="patch-issue-title">
-              🐛 Bug détecté ! Choisis le bon correctif Git :
+              🐛 Bug détecté ! Choisis le bon correctif :
             </div>
             <div class="patch-removed" id="patch-removed-line"></div>
             <div class="patch-options" id="patch-options"></div>
@@ -372,10 +377,10 @@
           </div>
 
           <div id="review-done-box" class="quiz-feedback hidden">
-            <strong>✅ SERVEUR RÉPARÉ ! (+15 ATQ &amp; SAVOIR +1)</strong>
+            <strong>✅ COURS VALIDÉ ! (+15 ATQ &amp; SAVOIR +1)</strong>
             <p id="lesson-takeaway"></p>
             <button id="btn-lesson-finish" class="cta-primary" type="button">
-              MERGER LA PR &amp; VALIDER →
+              VALIDER LE COURS →
             </button>
           </div>
 
@@ -387,7 +392,7 @@
         </div>
       </div>
 
-      <!-- Unified Tabbed Carnet Modal (Cours / Talents / Quêtes / Boutique / Liens / Succès) -->
+      <!-- Unified Tabbed Carnet Modal (Cours / Build / Quêtes / Forge / Liens / Succès) -->
       <div id="notebook-modal" class="hidden" role="dialog" aria-modal="true">
         <div class="lesson-card carnet-card">
           <div class="map-header">
@@ -417,10 +422,11 @@
                 <span class="chrono-best-tag" id="carnet-debugrush-best">Record : 0 pts</span>
               </button>
               <button id="btn-open-chrono-from-carnet" class="chrono-banner-btn" type="button">
-                <span>⏱️ <strong>Quiz Chrono (60s)</strong> · Questions dev rapides</span>
+                <span>⏱️ <strong>Quiz Chrono (60s)</strong> · Questions SOLID, Hexa, ACID &amp; Clean Code</span>
                 <span class="chrono-best-tag" id="carnet-chrono-best">Record : 0 pts</span>
               </button>
             </div>
+            <div id="course-filter-bar" class="course-filter-bar" role="tablist" aria-label="Filtrer les cours par thème"></div>
             <div id="notebook-list" class="notebook-list"></div>
           </div>
           <div id="carnet-pane-talents" class="carnet-pane hidden">
