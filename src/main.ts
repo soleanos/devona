@@ -11,7 +11,9 @@ import {
   SIMPLE_MOVES,
   TIME_SLOTS,
   TimeSlot,
+  WEATHER_CONFIGS,
   WEEKDAYS,
+  WeatherId,
   ZoneId,
   createBossRushChapter,
 } from "./game/data";
@@ -21,6 +23,12 @@ import {
   CodeReviewMission,
 } from "./game/lessons";
 import {
+  SANDBOX_CHALLENGES,
+  SandboxChallenge,
+  runSandboxCode,
+} from "./game/sandbox";
+import {
+  AURA_PRESETS,
   CHRONO_QUESTIONS,
   CONFIDANTS,
   ChipId,
@@ -28,16 +36,23 @@ import {
   ConfidantChoice,
   ConfidantId,
   ConsumableId,
+  DAILY_QUEST_POOL,
+  DailyQuestProgress,
+  MAX_LEVEL,
+  QuestEventKind,
   SHOP_CHIPS,
   SHOP_CONSUMABLES,
   SaveDataV1,
+  TALENTS,
   TROPHIES,
   clearSaveData,
   computeCombatPassives,
+  generateDailyQuests,
   loadSaveData,
   writeSaveData,
+  xpNeededForLevel,
 } from "./game/systems";
-import { SoundEngine } from "./audio/sound";
+import { JukeboxMode, SoundEngine } from "./audio/sound";
 import {
   CampusWorld,
   TrainingMode,
@@ -47,12 +62,19 @@ import {
 import { CombatArena, FloatingPop } from "./combat/arena";
 
 type GameMode = "title" | "campus" | "combat";
-type CarnetTab = "courses" | "shop" | "confidants" | "trophies";
+type CarnetTab =
+  | "courses"
+  | "talents"
+  | "quests"
+  | "shop"
+  | "confidants"
+  | "trophies";
 
 const ZONE_LABELS: Record<ZoneId, string> = {
   plaza: "🏛️ PLACE CENTRALE",
   school: "🏫 L'ÉCOLE (CODE REVIEW)",
   hideout: "☕ REPAIRE CAFÉ",
+  rooftop: "🔭 TOIT-OBSERVATOIRE",
 };
 
 class DevonaGame {
@@ -68,16 +90,25 @@ class DevonaGame {
   private chapterIndex = 0;
   private customModelUrl: string | undefined = undefined;
 
-  // Persona 5 Royal Planning, Credits, Confidants, Inventory & Trophies
+  // Persona 5 Royal Planning, XP/Talents, Weather, Credits, Confidants, Inventory & Trophies
   private dayNumber = 12;
   private weekdayIdx = 0;
   private timeSlot: TimeSlot = 0;
+  private weather: WeatherId = "sakura";
   private daysLeft = CHAPTERS[0].deadlineDays;
+  private level = 1;
+  private xp = 0;
+  private talentPoints = 1;
+  private unlockedTalents = new Set<string>();
+  private auraPresetId = "cyan";
   private bonusAtk = 0;
   private bonusMaxHp = 0;
   private bugsFixedTotal = 0;
   private initialUltime = 35;
   private credits = 150;
+  private completedSandboxes = new Set<string>();
+  private dailyQuests: DailyQuestProgress[] = generateDailyQuests(12);
+  private dailyQuestDay = 12;
   private confidants: Record<ConfidantId, number> = {
     nox: 0,
     strategia: 0,
@@ -107,10 +138,12 @@ class DevonaGame {
   private bossRushCarryHp: number | undefined = undefined;
   private combatOutcomeProcessed = false;
 
-  // Carnet, Confidant & Dev Chrono Quiz state
+  // Carnet, Confidant, Sandbox IDE, Photo Mode & Dev Chrono Quiz state
   private activeCarnetTab: CarnetTab = "courses";
   private activeConfidantId: ConfidantId | null = null;
   private pendingConfidantChoice: ConfidantChoice | null = null;
+  private activeSandbox: SandboxChallenge = SANDBOX_CHALLENGES[0];
+  private sandboxPassed = false;
   private chronoActive = false;
   private chronoTimeLeft = 60;
   private chronoScore = 0;
@@ -173,6 +206,10 @@ class DevonaGame {
   private elChronoDialog = document.getElementById(
     "chrono-dialog",
   ) as HTMLDialogElement;
+  private elSandboxDialog = document.getElementById(
+    "sandbox-dialog",
+  ) as HTMLDialogElement;
+  private elPhotoHud = document.getElementById("photo-hud")!;
   private elToastRegion = document.getElementById("toast-region")!;
   private elRadarCanvas = document.getElementById(
     "campus-radar-canvas",
@@ -214,6 +251,7 @@ class DevonaGame {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
+      preserveDrawingBuffer: true,
       powerPreference: "high-performance",
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -283,6 +321,8 @@ class DevonaGame {
     this.composer.addPass(new OutputPass());
 
     this.campus = new CampusWorld(HEROES[this.heroIndex]);
+    this.campus.applyWeather(this.weather);
+    this.campus.setHeroAura(this.getSelectedAuraHex());
     this.campus.onTrainingUpdate = (st) => this.updateTrainingHud(st);
     this.campus.onTrainingComplete = (st) => this.showTrainingResult(st);
     this.campus.onTrainingSfx = (kind) => {
@@ -311,7 +351,8 @@ class DevonaGame {
       this.trainingPickerOpen ||
       this.trainingResultOpen ||
       this.elConfDialog.open ||
-      this.elChronoDialog.open
+      this.elChronoDialog.open ||
+      this.elSandboxDialog.open
     );
   }
 
@@ -327,7 +368,13 @@ class DevonaGame {
     this.dayNumber = saved.dayNumber;
     this.weekdayIdx = saved.weekdayIdx;
     this.timeSlot = saved.timeSlot;
+    this.weather = saved.weather;
     this.daysLeft = saved.daysLeft;
+    this.level = saved.level;
+    this.xp = saved.xp;
+    this.talentPoints = saved.talentPoints;
+    this.unlockedTalents = new Set(saved.unlockedTalents);
+    this.auraPresetId = saved.auraPresetId;
     this.bonusAtk = saved.bonusAtk;
     this.bonusMaxHp = saved.bonusMaxHp;
     this.bugsFixedTotal = saved.bugsFixedTotal;
@@ -335,6 +382,9 @@ class DevonaGame {
     this.credits = saved.credits;
     this.nextMissionIdx = saved.nextMissionIdx;
     this.completedMissions = new Set(saved.completedMissions);
+    this.completedSandboxes = new Set(saved.completedSandboxes);
+    this.dailyQuests = saved.dailyQuests;
+    this.dailyQuestDay = saved.dailyQuestDay;
     this.confidants = { ...saved.confidants };
     this.inventory = { ...saved.inventory };
     this.ownedChips = new Set(saved.ownedChips);
@@ -352,7 +402,13 @@ class DevonaGame {
       dayNumber: this.dayNumber,
       weekdayIdx: this.weekdayIdx,
       timeSlot: this.timeSlot,
+      weather: this.weather,
       daysLeft: this.daysLeft,
+      level: this.level,
+      xp: this.xp,
+      talentPoints: this.talentPoints,
+      unlockedTalents: Array.from(this.unlockedTalents),
+      auraPresetId: this.auraPresetId,
       bonusAtk: this.bonusAtk,
       bonusMaxHp: this.bonusMaxHp,
       bugsFixedTotal: this.bugsFixedTotal,
@@ -360,6 +416,9 @@ class DevonaGame {
       credits: this.credits,
       nextMissionIdx: this.nextMissionIdx,
       completedMissions: Array.from(this.completedMissions),
+      completedSandboxes: Array.from(this.completedSandboxes),
+      dailyQuests: this.dailyQuests,
+      dailyQuestDay: this.dailyQuestDay,
       confidants: { ...this.confidants },
       inventory: { ...this.inventory },
       ownedChips: Array.from(this.ownedChips),
@@ -377,7 +436,13 @@ class DevonaGame {
     this.dayNumber = 12;
     this.weekdayIdx = 0;
     this.timeSlot = 0;
+    this.weather = "sakura";
     this.daysLeft = CHAPTERS[0].deadlineDays;
+    this.level = 1;
+    this.xp = 0;
+    this.talentPoints = 1;
+    this.unlockedTalents.clear();
+    this.auraPresetId = "cyan";
     this.bonusAtk = 0;
     this.bonusMaxHp = 0;
     this.bugsFixedTotal = 0;
@@ -385,6 +450,9 @@ class DevonaGame {
     this.credits = 150;
     this.nextMissionIdx = 0;
     this.completedMissions.clear();
+    this.completedSandboxes.clear();
+    this.dailyQuests = generateDailyQuests(12);
+    this.dailyQuestDay = 12;
     this.confidants = { nox: 0, strategia: 0, ally: 0 };
     this.inventory = { potion: 1, tonic: 0, overdrive: 0 };
     this.ownedChips.clear();
@@ -398,6 +466,8 @@ class DevonaGame {
       bossRushBestWave: 0,
       chronoBestScore: 0,
     };
+    this.campus.applyWeather(this.weather);
+    this.campus.setHeroAura(this.getSelectedAuraHex());
     this.refreshTitleSaveUi();
     this.refreshCalendarHud();
     this.showToast(
@@ -405,6 +475,70 @@ class DevonaGame {
       "Nouvelle partie prête",
       "Ta sauvegarde précédente a été réinitialisée.",
     );
+  }
+
+  private getSelectedAuraHex(): number {
+    return (
+      AURA_PRESETS.find((a) => a.id === this.auraPresetId)?.hex ??
+      HEROES[this.heroIndex].accentColor
+    );
+  }
+
+  private addCredits(baseAmount: number): number {
+    const passives = computeCombatPassives(
+      this.confidants,
+      this.equippedChip,
+      this.unlockedTalents,
+    );
+    const weatherMult = WEATHER_CONFIGS[this.weather].creditMult;
+    const finalAmt = Math.round(baseAmount * weatherMult * passives.creditMult);
+    this.credits += finalAmt;
+    return finalAmt;
+  }
+
+  private gainXp(amount: number) {
+    if (this.level >= MAX_LEVEL) return;
+    this.xp += amount;
+    let leveled = false;
+    while (this.level < MAX_LEVEL && this.xp >= xpNeededForLevel(this.level)) {
+      this.xp -= xpNeededForLevel(this.level);
+      this.level++;
+      this.talentPoints++;
+      this.bonusAtk += 4;
+      this.bonusMaxHp += 10;
+      leveled = true;
+    }
+    if (leveled) {
+      this.sound.levelUpFanfare();
+      this.showToast(
+        "⬆️",
+        `NIVEAU ${this.level} ATTEINT !`,
+        `+1 Point de Talent, +4 ATQ & +10 PV Max ! (Ouvre Carnet → Talents)`,
+      );
+    }
+    this.persistSave();
+  }
+
+  private recordQuestProgress(kind: QuestEventKind, delta = 1) {
+    let changed = false;
+    this.dailyQuests.forEach((q) => {
+      if (q.claimed) return;
+      const def = DAILY_QUEST_POOL.find((d) => d.id === q.id);
+      if (!def || def.kind !== kind) return;
+      const before = q.progress;
+      q.progress = Math.min(def.target, q.progress + delta);
+      if (q.progress > before) {
+        changed = true;
+        if (q.progress >= def.target && before < def.target) {
+          this.showToast(
+            "📋",
+            `QUÊTE TERMINÉE · ${def.title}`,
+            `Réclame +${def.rewardXp} XP & +¥${def.rewardCredits} dans Carnet → Quêtes !`,
+          );
+        }
+      }
+    });
+    if (changed) this.persistSave();
   }
 
   private refreshTitleSaveUi() {
@@ -736,6 +870,10 @@ class DevonaGame {
 
       if (this.mode === "campus") {
         if (code === "Escape") {
+          if (this.campus.photoMode) {
+            this.exitPhotoMode();
+            return;
+          }
           this.closeLessonModal();
           this.toggleNotebook(false);
           this.toggleMap(false);
@@ -924,20 +1062,25 @@ class DevonaGame {
       this.elTrainingHud.classList.add("hidden");
       this.syncTrainingUiState(false);
       if (res) {
-        const creditReward =
+        const baseCredits =
           res.rank === "S" ? 220 : res.rank === "A" ? 160 : res.rank === "B" ? 110 : 80;
-        this.bonusAtk += res.atkReward;
+        const sakuraAtk = WEATHER_CONFIGS[this.weather].trainAtkBonus;
+        const totalAtk = res.atkReward + sakuraAtk;
+        const creditReward = this.addCredits(baseCredits);
+        const xpReward = res.rank === "S" ? 110 : res.rank === "A" ? 80 : 55;
+        this.bonusAtk += totalAtk;
         this.bonusMaxHp += res.hpReward;
-        this.credits += creditReward;
         if (res.rank === "S") {
           this.stats.bestTrainingRank = "S";
           this.unlockTrophy("training_s");
         } else if (this.stats.bestTrainingRank === "-") {
           this.stats.bestTrainingRank = res.rank;
         }
+        this.gainXp(xpReward);
+        this.recordQuestProgress("train", 1);
         this.persistSave();
         this.advanceTimeSlot(
-          `🏆 ENTRAÎNEMENT RANG ${res.rank} · +${res.atkReward} ATQ · +${res.hpReward} PV · +¥${creditReward} !`,
+          `🏆 ENTRAÎNEMENT RANG ${res.rank} · +${totalAtk} ATQ · +${res.hpReward} PV · +${xpReward} XP · +¥${creditReward} !`,
         );
       }
     });
@@ -1004,6 +1147,13 @@ class DevonaGame {
     });
 
     document
+      .getElementById("btn-open-sandbox-from-carnet")!
+      .addEventListener("click", () => {
+        this.toggleNotebook(false);
+        this.openSandboxIde();
+      });
+
+    document
       .getElementById("btn-open-chrono-from-carnet")!
       .addEventListener("click", () => {
         this.toggleNotebook(false);
@@ -1033,9 +1183,81 @@ class DevonaGame {
       this.openCarnetTab("shop");
     });
 
+    document.getElementById("map-open-photo")!.addEventListener("click", () => {
+      this.toggleMap(false);
+      this.enterPhotoMode();
+    });
+
     document.getElementById("map-go-rush")!.addEventListener("click", () => {
       this.toggleMap(false);
       this.enterBossRush(1);
+    });
+
+    // Live JS Sandbox Mini-IDE <dialog> events
+    document.getElementById("btn-sb-close")!.addEventListener("click", () => {
+      this.elSandboxDialog.close();
+    });
+    document.getElementById("btn-sb-run")!.addEventListener("click", () => {
+      this.runActiveSandboxTests();
+    });
+    document.getElementById("btn-sb-hint")!.addEventListener("click", () => {
+      const hintBar = document.getElementById("sb-hint-bar")!;
+      hintBar.textContent = `💡 Indice : ${this.activeSandbox.hint}`;
+      hintBar.classList.remove("hidden");
+    });
+    document
+      .getElementById("btn-sb-solution")!
+      .addEventListener("click", () => {
+        (document.getElementById("sb-editor") as HTMLTextAreaElement).value =
+          this.activeSandbox.solutionCode;
+        this.runActiveSandboxTests();
+      });
+    document.getElementById("btn-sb-claim")!.addEventListener("click", () => {
+      this.claimSandboxReward();
+    });
+
+    // 3D Photo Mode Studio Bar events
+    document
+      .getElementById("btn-photo-capture")!
+      .addEventListener("click", () => this.capturePhotoPng());
+    document
+      .getElementById("btn-photo-exit")!
+      .addEventListener("click", () => this.exitPhotoMode());
+    document.querySelectorAll(".photo-chip[data-pose]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pose = btn.getAttribute("data-pose") as
+          | "idle"
+          | "attack"
+          | "guard"
+          | "jump";
+        this.sound.uiClick();
+        this.campus.setPhotoMode(true, pose);
+        document
+          .querySelectorAll(".photo-chip[data-pose]")
+          .forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+    document
+      .getElementById("btn-photo-weather")!
+      .addEventListener("click", () => {
+        const order: WeatherId[] = ["clear", "sakura", "rain"];
+        this.weather = order[(order.indexOf(this.weather) + 1) % order.length];
+        this.campus.applyWeather(this.weather);
+        this.refreshCalendarHud();
+        this.sound.uiClick();
+      });
+    document
+      .getElementById("btn-photo-time")!
+      .addEventListener("click", () => {
+        this.timeSlot = ((this.timeSlot + 1) % 3) as TimeSlot;
+        this.refreshCalendarHud();
+        this.sound.uiClick();
+      });
+    document.getElementById("btn-photo-zin")!.addEventListener("click", () => {
+      this.campus.adjustPhotoZoom(-0.7);
+    });
+    document.getElementById("btn-photo-zout")!.addEventListener("click", () => {
+      this.campus.adjustPhotoZoom(0.7);
     });
 
     // Confidant & Chrono native <dialog> buttons
@@ -1094,19 +1316,26 @@ class DevonaGame {
         this.unlockTrophy("first_pr");
         if (this.bugsFixedTotal >= 6) this.unlockTrophy("bug_hunter");
         if (this.completedMissions.size >= 6) this.unlockTrophy("clean_coder");
+        this.recordQuestProgress("pr", 1);
 
         if (!this.activeMissionIsReview) {
           this.bonusAtk += 15;
-          this.credits += 200;
+          const yen = this.addCredits(200);
+          this.gainXp(95);
           this.persistSave();
           this.advanceTimeSlot(
-            `🐛 PR MERGÉE (${m.filename}) · +15 ATQ & +¥200 !`,
+            `🐛 PR MERGÉE (${m.filename}) · +15 ATQ · +95 XP · +¥${yen} !`,
           );
         } else {
-          this.credits += 60;
+          const yen = this.addCredits(60);
+          this.gainXp(35);
           this.persistSave();
           this.refreshCalendarHud();
-          this.showToast("🐛", "Révision validée !", "+¥60 Crédits Devona.");
+          this.showToast(
+            "🐛",
+            "Révision validée !",
+            `+35 XP & +¥${yen} Crédits Devona.`,
+          );
         }
       });
 
@@ -1370,14 +1599,23 @@ class DevonaGame {
       el.classList.toggle("active", active);
       el.setAttribute("aria-selected", active ? "true" : "false");
     });
-    const panes: CarnetTab[] = ["courses", "shop", "confidants", "trophies"];
+    const panes: CarnetTab[] = [
+      "courses",
+      "talents",
+      "quests",
+      "shop",
+      "confidants",
+      "trophies",
+    ];
     panes.forEach((p) => {
       document
         .getElementById(`carnet-pane-${p}`)!
         .classList.toggle("hidden", p !== tab);
     });
     const titles: Record<CarnetTab, string> = {
-      courses: "COURS CODE REVIEW & CHRONO",
+      courses: "COURS CODE REVIEW, SANDBOX & CHRONO",
+      talents: "ARBRE DE TALENTS, AURA & JUKEBOX",
+      quests: "CONTRATS & QUÊTES DU JOUR",
       shop: "BOUTIQUE TECH & PUCES",
       confidants: "LIENS SOCIAUX (CONFIDANTS)",
       trophies: "SUCCÈS & TROPHÉES",
@@ -1385,14 +1623,20 @@ class DevonaGame {
     document.getElementById("carnet-heading")!.textContent = titles[tab];
     document.getElementById("carnet-credits-pill")!.textContent =
       `¥${this.credits}`;
+    document.getElementById("carnet-lvl-pill")!.textContent =
+      `Niv. ${this.level}`;
     this.renderCarnetTab(tab);
   }
 
   private renderCarnetTab(tab: CarnetTab) {
     document.getElementById("carnet-credits-pill")!.textContent =
       `¥${this.credits}`;
+    document.getElementById("carnet-lvl-pill")!.textContent =
+      `Niv. ${this.level}`;
 
     if (tab === "courses") {
+      document.getElementById("carnet-sandbox-count")!.textContent =
+        `${this.completedSandboxes.size} / ${SANDBOX_CHALLENGES.length} défis`;
       document.getElementById("carnet-chrono-best")!.textContent =
         `Record : ${this.stats.chronoBestScore} pts`;
       const list = document.getElementById("notebook-list")!;
@@ -1404,13 +1648,191 @@ class DevonaGame {
         btn.className = `nb-item${done ? "" : " locked"}`;
         btn.innerHTML = `
           <strong>${done ? "✅" : "🐛"} ${m.title}</strong>
-          <small>${m.tag} · ${m.filename} — ${done ? "PR mergée · Rejouer (+¥60)" : "Incident actif · +15 ATQ & +¥200"}</small>
+          <small>${m.tag} · ${m.filename} — ${done ? "PR mergée · Rejouer (+35 XP · +¥60)" : "Incident actif · +15 ATQ, +95 XP & +¥200"}</small>
         `;
         btn.addEventListener("click", () => {
           this.toggleNotebook(false);
           this.openCodeReviewMission(m, done);
         });
         list.appendChild(btn);
+      });
+      return;
+    }
+
+    if (tab === "talents") {
+      const wrap = document.getElementById("talents-content")!;
+      wrap.innerHTML = "";
+
+      const needed = xpNeededForLevel(this.level);
+      const xpPct =
+        this.level >= MAX_LEVEL
+          ? 100
+          : Math.min(100, Math.round((this.xp / needed) * 100));
+
+      const xpCard = document.createElement("div");
+      xpCard.className = "xp-summary-card";
+      xpCard.innerHTML = `
+        <div class="xp-head">
+          <strong>⭐ NIVEAU ${this.level} ${this.level >= MAX_LEVEL ? "(MAX)" : ""}</strong>
+          <span class="shop-stock-pill">Points de Talent : ${this.talentPoints}</span>
+        </div>
+        <div class="xp-bar-track"><div class="xp-bar-fill" style="width:${xpPct}%"></div></div>
+        <small style="display:block;margin-top:5px;color:#cbd5e1;font-size:12px;">
+          XP : ${this.xp} / ${needed} · Chaque niveau offre +1 Point de Talent, +4 ATQ &amp; +10 PV Max !
+        </small>
+      `;
+      wrap.appendChild(xpCard);
+
+      const branchesEl = document.createElement("div");
+      branchesEl.className = "talent-branches";
+      const branchMeta = [
+        { id: "lame", title: "⚔️ BRANCHE LAME" },
+        { id: "bastion", title: "🛡️ BRANCHE BASTION" },
+        { id: "tech", title: "⚡ BRANCHE TECH" },
+      ] as const;
+
+      branchMeta.forEach((b) => {
+        const col = document.createElement("div");
+        col.className = "talent-col";
+        col.innerHTML = `<div class="talent-col-head">${b.title}</div>`;
+        TALENTS.filter((t) => t.branch === b.id).forEach((t) => {
+          const unlocked = this.unlockedTalents.has(t.id);
+          const reqMet = !t.requires || this.unlockedTalents.has(t.requires);
+          const canBuy = !unlocked && reqMet && this.talentPoints >= t.cost;
+          const node = document.createElement("button");
+          node.type = "button";
+          node.className = `talent-node${unlocked ? " unlocked" : ""}`;
+          node.disabled = unlocked || !canBuy;
+          node.innerHTML = `
+            <strong>${unlocked ? "✅" : reqMet ? t.icon : "🔒"} ${t.name}</strong>
+            <small>${t.desc}</small>
+            <span class="shop-stock-pill" style="align-self:flex-start">${unlocked ? "ACTIF" : reqMet ? `Débloquer (${t.cost} pt)` : "Prérequis requis"}</span>
+          `;
+          node.addEventListener("click", () => {
+            if (!canBuy) return;
+            this.talentPoints -= t.cost;
+            this.unlockedTalents.add(t.id);
+            this.sound.levelUpFanfare();
+            this.persistSave();
+            this.refreshCalendarHud();
+            this.renderCarnetTab("talents");
+            this.showToast(t.icon, `Talent débloqué : ${t.name}`, t.desc);
+          });
+          col.appendChild(node);
+        });
+        branchesEl.appendChild(col);
+      });
+      wrap.appendChild(branchesEl);
+
+      // 3D Hero Aura Customization
+      const auraH = document.createElement("div");
+      auraH.className = "shop-section-title";
+      auraH.textContent = "✨ COULEUR D'AURA 3D DU HÉROS (CAMPUS & COMBAT)";
+      wrap.appendChild(auraH);
+
+      const auraRow = document.createElement("div");
+      auraRow.className = "aura-swatch-row";
+      AURA_PRESETS.forEach((a) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `aura-swatch-btn${this.auraPresetId === a.id ? " active" : ""}`;
+        b.innerHTML = `<span class="aura-dot" style="background:${a.cssHex}"></span>${a.name}`;
+        b.addEventListener("click", () => {
+          this.auraPresetId = a.id;
+          this.campus.setHeroAura(a.hex);
+          this.sound.uiClick();
+          this.persistSave();
+          this.renderCarnetTab("talents");
+        });
+        auraRow.appendChild(b);
+      });
+      wrap.appendChild(auraRow);
+
+      // Synth Audio Jukebox Selector
+      const jbH = document.createElement("div");
+      jbH.className = "shop-section-title";
+      jbH.textContent = "🎵 JUKEBOX AUDIO & SYNTHÉTISEUR";
+      wrap.appendChild(jbH);
+
+      const jbRow = document.createElement("div");
+      jbRow.className = "jukebox-row";
+      const modes: { id: JukeboxMode; label: string }[] = [
+        { id: "auto", label: "🔄 Auto" },
+        { id: "campus", label: "🏛️ Académie" },
+        { id: "faille", label: "🔥 Boss Faille" },
+        { id: "lofi", label: "☕ Chill Lo-Fi" },
+        { id: "cyber", label: "⚡ Cyber Synth" },
+      ];
+      modes.forEach((m) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `aura-swatch-btn${this.sound.jukeboxMode === m.id ? " active" : ""}`;
+        b.textContent = m.label;
+        b.addEventListener("click", () => {
+          this.sound.unlock();
+          this.sound.setJukeboxMode(m.id);
+          this.sound.uiClick();
+          this.renderCarnetTab("talents");
+        });
+        jbRow.appendChild(b);
+      });
+      wrap.appendChild(jbRow);
+      return;
+    }
+
+    if (tab === "quests") {
+      const wrap = document.getElementById("quests-content")!;
+      wrap.innerHTML = "";
+      const weatherInfo = WEATHER_CONFIGS[this.weather];
+      const wCard = document.createElement("div");
+      wCard.className = "xp-summary-card";
+      wCard.innerHTML = `
+        <div class="xp-head">
+          <strong>${weatherInfo.icon} MÉTÉO DU JOUR : ${weatherInfo.label}</strong>
+          <span class="shop-stock-pill">Jour ${this.dayNumber} AVR</span>
+        </div>
+        <small style="color:#cbd5e1;font-size:12.5px;">${weatherInfo.bonusDesc}</small>
+      `;
+      wrap.appendChild(wCard);
+
+      this.dailyQuests.forEach((q) => {
+        const def = DAILY_QUEST_POOL.find((d) => d.id === q.id);
+        if (!def) return;
+        const ready = q.progress >= def.target && !q.claimed;
+        const card = document.createElement("div");
+        card.className = `quest-card${ready ? " ready" : ""}${q.claimed ? " claimed" : ""}`;
+        card.innerHTML = `
+          <div class="quest-info">
+            <strong>${def.icon} ${def.title}</strong>
+            <small>Progression : ${q.progress} / ${def.target} · Récompense : +${def.rewardXp} XP &amp; +¥${def.rewardCredits}</small>
+          </div>
+        `;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `shop-buy-btn${ready ? " equip-btn" : ""}`;
+        btn.disabled = !ready;
+        btn.textContent = q.claimed
+          ? "✅ RÉCLAMÉE"
+          : ready
+            ? "🎁 RÉCLAMER"
+            : `${q.progress}/${def.target}`;
+        btn.addEventListener("click", () => {
+          if (!ready) return;
+          q.claimed = true;
+          const yen = this.addCredits(def.rewardCredits);
+          this.gainXp(def.rewardXp);
+          this.sound.weakChime();
+          this.persistSave();
+          this.refreshCalendarHud();
+          this.renderCarnetTab("quests");
+          this.showToast(
+            "🎁",
+            `Contrat validé : ${def.title}`,
+            `+${def.rewardXp} XP & +¥${yen} Crédits !`,
+          );
+        });
+        card.appendChild(btn);
+        wrap.appendChild(card);
       });
       return;
     }
@@ -1658,7 +2080,7 @@ class DevonaGame {
     const cfg = CONFIDANTS[cid];
     const nextRank = Math.min(3, this.confidants[cid] + 1);
     this.confidants[cid] = nextRank;
-    this.credits += choice.bonusCredits;
+    const yen = this.addCredits(choice.bonusCredits);
     this.initialUltime = Math.min(100, this.initialUltime + choice.bonusUlt);
 
     if (cid === "nox" && nextRank === 1) this.bonusMaxHp += 20;
@@ -1667,9 +2089,11 @@ class DevonaGame {
 
     this.elConfDialog.close();
     if (nextRank >= 3) this.unlockTrophy("confidant_max");
+    this.gainXp(85);
+    this.recordQuestProgress("confidant", 1);
     this.persistSave();
     this.advanceTimeSlot(
-      `🤝 ${cfg.name.toUpperCase()} RANG ${nextRank} · +¥${choice.bonusCredits} !`,
+      `🤝 ${cfg.name.toUpperCase()} RANG ${nextRank} · +85 XP · +¥${yen} !`,
     );
   }
 
@@ -1775,13 +2199,167 @@ class DevonaGame {
 
   private claimChronoRewards() {
     const atkGain = Math.max(4, Math.min(18, Math.round(this.chronoScore / 110)));
-    const yenGain = Math.max(60, Math.round(this.chronoScore * 0.25));
+    const yenGain = this.addCredits(
+      Math.max(60, Math.round(this.chronoScore * 0.25)),
+    );
+    const xpGain = Math.max(45, Math.round(this.chronoScore * 0.14));
     this.bonusAtk += atkGain;
-    this.credits += yenGain;
     this.elChronoDialog.close();
+    this.gainXp(xpGain);
     this.persistSave();
     this.advanceTimeSlot(
-      `⏱️ DÉFI CHRONO (${this.chronoScore} pts) · +${atkGain} ATQ & +¥${yenGain} !`,
+      `⏱️ DÉFI CHRONO (${this.chronoScore} pts) · +${atkGain} ATQ · +${xpGain} XP · +¥${yenGain} !`,
+    );
+  }
+
+  private openSandboxIde(challengeIdx?: number) {
+    this.sound.uiClick();
+    const idx =
+      challengeIdx !== undefined
+        ? challengeIdx
+        : Math.max(
+            0,
+            SANDBOX_CHALLENGES.findIndex(
+              (c) => !this.completedSandboxes.has(c.id),
+            ),
+          );
+    this.loadSandboxChallenge(SANDBOX_CHALLENGES[idx] ?? SANDBOX_CHALLENGES[0]);
+    if (!this.elSandboxDialog.open) {
+      this.elSandboxDialog.showModal();
+    }
+  }
+
+  private loadSandboxChallenge(ch: SandboxChallenge) {
+    this.activeSandbox = ch;
+    this.sandboxPassed = false;
+    document.getElementById("sb-tag")!.textContent =
+      `SANDBOX JS LIVE · ${ch.tag}`;
+    document.getElementById("sb-title")!.textContent = ch.title;
+    document.getElementById("sb-briefing")!.textContent = ch.briefing;
+    (document.getElementById("sb-editor") as HTMLTextAreaElement).value =
+      ch.starterCode;
+    document.getElementById("sb-hint-bar")!.classList.add("hidden");
+    document.getElementById("sb-results")!.innerHTML = "";
+    document.getElementById("sb-win-bar")!.classList.add("hidden");
+
+    const pills = document.getElementById("sb-challenge-pills")!;
+    pills.innerHTML = "";
+    SANDBOX_CHALLENGES.forEach((item, i) => {
+      const done = this.completedSandboxes.has(item.id);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `sb-pill${item.id === ch.id ? " active" : ""}${done ? " done" : ""}`;
+      b.textContent = `${done ? "✅" : `#${i + 1}`} ${item.fnName}`;
+      b.addEventListener("click", () => {
+        this.sound.uiClick();
+        this.loadSandboxChallenge(item);
+      });
+      pills.appendChild(b);
+    });
+  }
+
+  private runActiveSandboxTests() {
+    const code = (
+      document.getElementById("sb-editor") as HTMLTextAreaElement
+    ).value;
+    const report = runSandboxCode(this.activeSandbox, code);
+    const out = document.getElementById("sb-results")!;
+    out.innerHTML = "";
+
+    if (report.compileError) {
+      this.sound.hitPlayer();
+      const row = document.createElement("div");
+      row.className = "sb-test-row";
+      row.textContent = `❌ Erreur JS : ${report.compileError}`;
+      out.appendChild(row);
+      document.getElementById("sb-win-bar")!.classList.add("hidden");
+      return;
+    }
+
+    report.results.forEach((r) => {
+      const row = document.createElement("div");
+      row.className = `sb-test-row${r.passed ? " pass" : ""}`;
+      row.textContent = r.passed
+        ? `✅ PASS ${r.label} === ${r.expected}`
+        : r.error
+          ? `❌ FAIL ${r.label} — Exception : ${r.error}`
+          : `❌ FAIL ${r.label} — Reçu : ${r.actual} (Attendu : ${r.expected})`;
+      out.appendChild(row);
+    });
+
+    const winBar = document.getElementById("sb-win-bar")!;
+    if (report.allPassed) {
+      this.sandboxPassed = true;
+      this.sound.weakChime();
+      document.getElementById("sb-win-title")!.textContent =
+        `✅ 100% TESTS RÉUSSIS ! (+${this.activeSandbox.rewardAtk} ATQ · +${this.activeSandbox.rewardXp} XP · +¥${this.activeSandbox.rewardCredits})`;
+      winBar.classList.remove("hidden");
+    } else {
+      this.sandboxPassed = false;
+      this.sound.hitPlayer();
+      winBar.classList.add("hidden");
+    }
+  }
+
+  private claimSandboxReward() {
+    if (!this.sandboxPassed) return;
+    const ch = this.activeSandbox;
+    const firstClear = !this.completedSandboxes.has(ch.id);
+    this.completedSandboxes.add(ch.id);
+    this.unlockTrophy("sandbox_coder");
+    this.recordQuestProgress("sandbox", 1);
+    const yen = this.addCredits(
+      firstClear ? ch.rewardCredits : Math.round(ch.rewardCredits * 0.4),
+    );
+    const xpGain = firstClear ? ch.rewardXp : 35;
+    if (firstClear) this.bonusAtk += ch.rewardAtk;
+    this.gainXp(xpGain);
+    this.elSandboxDialog.close();
+    this.persistSave();
+    this.refreshCalendarHud();
+    this.showToast(
+      "💻",
+      `Sandbox validé : ${ch.fnName}()`,
+      `${firstClear ? `+${ch.rewardAtk} ATQ · ` : ""}+${xpGain} XP & +¥${yen} !`,
+    );
+  }
+
+  private enterPhotoMode() {
+    if (this.mode !== "campus") return;
+    this.sound.uiClick();
+    this.campus.setPhotoMode(true, "idle");
+    document.body.classList.add("photo-mode");
+    this.elPhotoHud.classList.remove("hidden");
+    document
+      .querySelectorAll(".photo-chip[data-pose]")
+      .forEach((b) =>
+        b.classList.toggle("active", b.getAttribute("data-pose") === "idle"),
+      );
+  }
+
+  private exitPhotoMode() {
+    this.campus.setPhotoMode(false);
+    document.body.classList.remove("photo-mode");
+    this.elPhotoHud.classList.add("hidden");
+  }
+
+  private capturePhotoPng() {
+    this.sound.cameraShutter();
+    this.composer.render();
+    try {
+      const dataUrl = this.renderer.domElement.toDataURL("image/png");
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `devona-3d-j${this.dayNumber}.png`;
+      a.click();
+    } catch {
+      // Ignore download restrictions in sandboxed iframes
+    }
+    this.unlockTrophy("photo_artist");
+    this.showToast(
+      "📸",
+      "Photo 3D capturée !",
+      "Image PNG téléchargée depuis le Studio Devona.",
     );
   }
 
@@ -1811,6 +2389,9 @@ class DevonaGame {
       this.elNotebookModal.classList.add("hidden");
     }
     this.elMapModal.classList.toggle("hidden", !this.mapOpen);
+    const wCfg = WEATHER_CONFIGS[this.weather];
+    const mw = document.getElementById("map-weather-pill");
+    if (mw) mw.textContent = `${wCfg.icon} ${wCfg.label}`;
     document.getElementById("map-dungeon-sub")!.textContent =
       `Infiltrer : ${CHAPTERS[this.chapterIndex].palaceName}`;
     document.getElementById("map-shop-sub")!.textContent =
@@ -1820,6 +2401,7 @@ class DevonaGame {
   }
 
   private applyCampusAtmosphere() {
+    this.campus.applyWeather(this.weather);
     this.campus.applyTimeSlot(this.timeSlot);
     if (this.mode === "campus" || this.mode === "title") {
       const atm = this.campus.getTimeAtmosphere(this.timeSlot);
@@ -1831,11 +2413,19 @@ class DevonaGame {
 
   private refreshCalendarHud() {
     const slot = TIME_SLOTS[this.timeSlot];
+    const wCfg = WEATHER_CONFIGS[this.weather];
     const weekday = WEEKDAYS[this.weekdayIdx % 7].slice(0, 3);
     document.getElementById("cal-date")!.textContent =
       `${this.dayNumber} AVR · ${weekday}`;
     document.getElementById("cal-slot")!.textContent =
       `${slot.icon} ${slot.label}`;
+    const wEl = document.getElementById("cal-weather");
+    if (wEl) {
+      wEl.textContent = wCfg.icon;
+      wEl.title = `${wCfg.label} — ${wCfg.bonusDesc}`;
+    }
+    const lvlEl = document.getElementById("cal-level");
+    if (lvlEl) lvlEl.textContent = `Niv.${this.level}`;
     document.getElementById("cal-zone")!.textContent =
       ZONE_LABELS[this.campus.currentZone];
     document.getElementById("cal-deadline")!.textContent =
@@ -1850,6 +2440,9 @@ class DevonaGame {
     if (objEl) {
       if (this.daysLeft <= 1) {
         objEl.textContent = "🔥 Jour J : Entre dans le Donjon vaincre le Boss !";
+      } else if (this.campus.currentZone === "rooftop") {
+        objEl.textContent =
+          "🔭 Toit : Sandbox JS Live, Mode Photo 3D & Jukebox Synthé !";
       } else if (this.campus.currentZone === "school") {
         objEl.textContent =
           "🎯 Code Review (+15 ATQ), Défi Chrono (60s) ou Lien Strategia";
@@ -1858,10 +2451,10 @@ class DevonaGame {
           "🎯 Dialogue Confidant avec Nox (Passif Endure) ou Donjon";
       } else if (this.bugsFixedTotal === 0) {
         objEl.textContent =
-          "🎯 École (+15 ATQ), Boutique Tech (¥) ou Cristal d'Entraînement";
+          "🎯 École, Toit-Observatoire (Sandbox JS), Boutique Tech ou Cristal";
       } else {
         objEl.textContent =
-          "🎯 Entraîne-toi, équipe une Puce Tech ou infiltre le Donjon Nord";
+          `🎯 ${wCfg.icon} ${wCfg.bonusDesc}`;
       }
     }
 
@@ -1893,6 +2486,8 @@ class DevonaGame {
         return { ico: "🏫", lbl: "ÉCOLE" };
       case "door-hideout":
         return { ico: "☕", lbl: "CAFÉ" };
+      case "door-rooftop":
+        return { ico: "🔭", lbl: "TOIT" };
       case "plaza-dungeon":
       case "hideout-dungeon":
         return { ico: "🔥", lbl: "BOSS" };
@@ -1902,10 +2497,17 @@ class DevonaGame {
         return { ico: "✦", lbl: "LIEN" };
       case "school-chrono":
         return { ico: "⏱️", lbl: "CHRONO" };
+      case "rooftop-sandbox":
+        return { ico: "💻", lbl: "CODE" };
+      case "rooftop-photo":
+        return { ico: "📸", lbl: "PHOTO" };
+      case "rooftop-jukebox":
+        return { ico: "🎵", lbl: "AUDIO" };
       case "hideout-nox":
         return { ico: "💬", lbl: "NOX" };
       case "school-exit":
       case "hideout-exit":
+      case "rooftop-exit":
         return { ico: "🚪", lbl: "SORTIR" };
       default:
         return { ico: "⚡", lbl: "ACTION" };
@@ -1921,6 +2523,13 @@ class DevonaGame {
       this.dayNumber++;
       this.weekdayIdx++;
       this.daysLeft = Math.max(0, this.daysLeft - 1);
+      // Rotate dynamic 3D weather & refresh daily contracts on each new day!
+      const weathers: WeatherId[] = ["clear", "sakura", "rain"];
+      this.weather = weathers[this.dayNumber % weathers.length];
+      if (this.dailyQuestDay !== this.dayNumber) {
+        this.dailyQuestDay = this.dayNumber;
+        this.dailyQuests = generateDailyQuests(this.dayNumber);
+      }
     }
 
     const slot = TIME_SLOTS[this.timeSlot];
@@ -2060,6 +2669,8 @@ class DevonaGame {
       this.toggleMap(false);
       if (this.elConfDialog.open) this.elConfDialog.close();
       if (this.elChronoDialog.open) this.elChronoDialog.close();
+      if (this.elSandboxDialog.open) this.elSandboxDialog.close();
+      if (this.campus.photoMode) this.exitPhotoMode();
       this.campus.stopTrainingChallenge();
       this.syncTrainingUiState(false);
       this.campus.group.visible = false;
@@ -2071,7 +2682,11 @@ class DevonaGame {
       const ch = isBossRush
         ? createBossRushChapter(this.bossRushWave)
         : CHAPTERS[chapterIdx];
-      const passives = computeCombatPassives(this.confidants, this.equippedChip);
+      const passives = computeCombatPassives(
+        this.confidants,
+        this.equippedChip,
+        this.unlockedTalents,
+      );
       this.combat = new CombatArena(
         hero,
         ch,
@@ -2082,6 +2697,7 @@ class DevonaGame {
         this.customModelUrl,
         passives,
         isBossRush ? this.bossRushCarryHp : undefined,
+        this.getSelectedAuraHex(),
       );
       this.combat.onFloatingPop = (pop) => this.spawnFloatingPop(pop);
       this.combat.onCutIn = (label, color, portrait) =>
@@ -2152,6 +2768,12 @@ class DevonaGame {
         this.openCarnetTab("shop");
       } else if (item.activityId === "chrono") {
         this.openChronoQuiz();
+      } else if (item.activityId === "sandbox") {
+        this.openSandboxIde();
+      } else if (item.activityId === "photo") {
+        this.enterPhotoMode();
+      } else if (item.activityId === "jukebox") {
+        this.openCarnetTab("talents");
       } else if (item.activityId === "train") {
         this.openTrainingPicker();
       }
@@ -2340,22 +2962,32 @@ class DevonaGame {
             : snap.peakStyleRank === "A"
               ? 40
               : 0;
-      const yenEarned = isWin
+      const baseYen = isWin
         ? (this.bossRushActive ? 180 + this.bossRushWave * 40 : 350) + styleBonus
         : 0;
+      const yenEarned = isWin ? this.addCredits(baseYen) : 0;
+      const xpEarned = isWin ? (this.bossRushActive ? 120 : 160) : 0;
+
+      if (snap.perfectDodges > 0) {
+        this.recordQuestProgress("dodge", snap.perfectDodges);
+      }
 
       if (isWin) {
-        this.credits += yenEarned;
         this.stats.bossesDefeated++;
         this.stats.perfectDodges += snap.perfectDodges;
         this.stats.allOutAttacks += snap.allOutCount;
         this.unlockTrophy("boss_slayer");
+        if (!this.bossRushActive && this.chapterIndex === 3) {
+          this.unlockTrophy("dragon_slayer");
+        }
         if (this.bossRushActive) {
           if (this.bossRushWave > this.stats.bossRushBestWave) {
             this.stats.bossRushBestWave = this.bossRushWave;
           }
           if (this.bossRushWave >= 2) this.unlockTrophy("boss_rush");
         }
+        this.recordQuestProgress("boss", 1);
+        this.gainXp(xpEarned);
         this.persistSave();
       }
 
@@ -2370,7 +3002,7 @@ class DevonaGame {
         ? `VICTOIRE · RANG ${snap.peakStyleRank} !`
         : "DÉFAITE";
       document.getElementById("result-desc")!.textContent = isWin
-        ? `${snap.statusText} Récompense : +¥${yenEarned} Crédits Devona (Bonus Style ${snap.peakStyleRank} : +¥${styleBonus}) !`
+        ? `${snap.statusText} Récompense : +${xpEarned} XP & +¥${yenEarned} Crédits Devona (Style ${snap.peakStyleRank}) !`
         : snap.statusText;
       document.getElementById("btn-result-next")!.textContent = this.bossRushActive
         ? isWin

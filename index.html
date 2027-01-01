@@ -136,6 +136,8 @@
         <div class="cal-top">
           <div class="cal-date" id="cal-date">12 AVR · LUN</div>
           <div class="cal-slot" id="cal-slot">☀️ MATIN</div>
+          <span class="cal-weather-pill" id="cal-weather" title="Météo active">🌸</span>
+          <span class="cal-level-pill" id="cal-level">Niv.1</span>
           <span class="cal-deadline" id="cal-deadline">⏳ 5j</span>
         </div>
         <div class="cal-zone-row">
@@ -376,28 +378,42 @@
         </div>
       </div>
 
-      <!-- Unified Tabbed Carnet Modal (Cours / Boutique / Liens / Succès) -->
+      <!-- Unified Tabbed Carnet Modal (Cours / Talents / Quêtes / Boutique / Liens / Succès) -->
       <div id="notebook-modal" class="hidden" role="dialog" aria-modal="true">
         <div class="lesson-card carnet-card">
           <div class="map-header">
             <div>
-              <div class="result-kicker">CARNET DEVONA · <span id="carnet-credits-pill">¥150</span></div>
+              <div class="result-kicker">CARNET DEVONA · <span id="carnet-credits-pill">¥150</span> · <span id="carnet-lvl-pill">Niv. 1</span></div>
               <h2 id="carnet-heading">COURS &amp; PROGRESSION</h2>
             </div>
             <button id="btn-notebook-close" class="modal-close-btn" type="button" aria-label="Fermer le carnet">✕</button>
           </div>
           <div class="carnet-tabs" role="tablist" aria-label="Sections du carnet">
             <button class="carnet-tab active" data-tab="courses" role="tab" aria-selected="true" type="button">📚 Cours</button>
+            <button class="carnet-tab" data-tab="talents" role="tab" aria-selected="false" type="button">⚡ Talents</button>
+            <button class="carnet-tab" data-tab="quests" role="tab" aria-selected="false" type="button">📋 Quêtes</button>
             <button class="carnet-tab" data-tab="shop" role="tab" aria-selected="false" type="button">🛒 Boutique</button>
             <button class="carnet-tab" data-tab="confidants" role="tab" aria-selected="false" type="button">🤝 Liens</button>
             <button class="carnet-tab" data-tab="trophies" role="tab" aria-selected="false" type="button">🏆 Succès</button>
           </div>
           <div id="carnet-pane-courses" class="carnet-pane">
-            <button id="btn-open-chrono-from-carnet" class="chrono-banner-btn" type="button">
-              <span>⏱️ <strong>DÉFI CHRONO DEV (60s)</strong> — Quiz express dev · +ATQ &amp; Crédits ¥</span>
-              <span class="chrono-best-tag" id="carnet-chrono-best">Record : 0 pts</span>
-            </button>
+            <div class="course-quick-banners">
+              <button id="btn-open-sandbox-from-carnet" class="sandbox-banner-btn" type="button">
+                <span>💻 <strong>MINI-IDE SANDBOX JS</strong> — Écris du vrai code &amp; lance les tests (+XP &amp; ¥)</span>
+                <span class="chrono-best-tag" id="carnet-sandbox-count">0 / 6 défis</span>
+              </button>
+              <button id="btn-open-chrono-from-carnet" class="chrono-banner-btn" type="button">
+                <span>⏱️ <strong>DÉFI CHRONO DEV (60s)</strong> — Quiz express dev · +ATQ &amp; Crédits ¥</span>
+                <span class="chrono-best-tag" id="carnet-chrono-best">Record : 0 pts</span>
+              </button>
+            </div>
             <div id="notebook-list" class="notebook-list"></div>
+          </div>
+          <div id="carnet-pane-talents" class="carnet-pane hidden">
+            <div id="talents-content" class="talents-content"></div>
+          </div>
+          <div id="carnet-pane-quests" class="carnet-pane hidden">
+            <div id="quests-content" class="quests-content"></div>
           </div>
           <div id="carnet-pane-shop" class="carnet-pane hidden">
             <div id="shop-content" class="shop-content"></div>
@@ -416,7 +432,7 @@
         <div class="map-card">
           <div class="map-header">
             <div>
-              <div class="result-kicker">NAVIGATION RAPIDE</div>
+              <div class="result-kicker">NAVIGATION RAPIDE · <span id="map-weather-pill">🌸 SAKURA</span></div>
               <h2>OÙ ALLER ?</h2>
             </div>
             <button id="btn-map-close" class="modal-close-btn" type="button" aria-label="Fermer la carte">✕</button>
@@ -437,22 +453,79 @@
               <strong>☕ REPAIRE CAFÉ</strong>
               <small>Lien Nox (Passif Endure) &amp; Réunion Donjon</small>
             </button>
+            <button class="map-loc" data-zone="rooftop" type="button">
+              <span class="loc-tag violet">OBSERVATOIRE</span>
+              <strong>🔭 TOIT-OBSERVATOIRE</strong>
+              <small>Sandbox JS Live, Mode Photo 3D &amp; Jukebox</small>
+            </button>
             <button class="map-loc map-dungeon" id="map-go-dungeon" type="button">
               <span class="loc-tag crimson">BOSS 3D</span>
               <strong>🔥 INFILTRER LE DONJON</strong>
               <small id="map-dungeon-sub">Affronter l'Hydre Polymorphe !</small>
-            </button>
-            <button class="map-loc map-shop-quick" id="map-open-shop" type="button">
-              <span class="loc-tag gold">BOUTIQUE</span>
-              <strong>🛒 BOUTIQUE TECH &amp; PUCES</strong>
-              <small id="map-shop-sub">Sérums, Expresso ATB &amp; Puces Cyber</small>
             </button>
             <button class="map-loc map-rush-quick" id="map-go-rush" type="button">
               <span class="loc-tag crimson">INFINI</span>
               <strong>👑 MODE BOSS RUSH</strong>
               <small id="map-rush-sub">Vagues de Boss infinies · Record : 0</small>
             </button>
+            <button class="map-loc map-shop-quick" id="map-open-shop" type="button">
+              <span class="loc-tag gold">BOUTIQUE</span>
+              <strong>🛒 BOUTIQUE TECH &amp; PUCES</strong>
+              <small id="map-shop-sub">Sérums, Expresso ATB &amp; Puces Cyber</small>
+            </button>
+            <button class="map-loc map-photo-quick" id="map-open-photo" type="button">
+              <span class="loc-tag cyan">STUDIO 3D</span>
+              <strong>📸 MODE PHOTO 3D</strong>
+              <small>Caméra libre, poses du héros &amp; capture PNG</small>
+            </button>
           </div>
+        </div>
+      </div>
+
+      <!-- Native <dialog> for Live JavaScript Sandbox Mini-IDE -->
+      <dialog id="sandbox-dialog" class="game-dialog sandbox-dialog" closedby="any" aria-labelledby="sb-title">
+        <div class="dialog-shell sandbox-shell">
+          <div class="map-header">
+            <div>
+              <div class="result-kicker" id="sb-tag">SANDBOX JS LIVE · TESTS AUTO</div>
+              <h1 id="sb-title" class="dialog-h1">Défi #1 · Total des dégâts</h1>
+            </div>
+            <button id="btn-sb-close" class="modal-close-btn" type="button" aria-label="Fermer le Sandbox">✕</button>
+          </div>
+          <div id="sb-challenge-pills" class="sb-challenge-pills"></div>
+          <p id="sb-briefing" class="conf-prompt"></p>
+          <label for="sb-editor" class="sr-only">Éditeur de code JavaScript</label>
+          <textarea id="sb-editor" class="sb-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" rows="7"></textarea>
+          <div class="sb-actions-row">
+            <button id="btn-sb-run" class="cta-primary" type="button">▶ EXÉCUTER LES TESTS</button>
+            <button id="btn-sb-hint" class="cta-secondary" type="button">💡 Indice</button>
+            <button id="btn-sb-solution" class="reset-save-btn" type="button">✨ Solution</button>
+          </div>
+          <div id="sb-hint-bar" class="review-hint-bar hidden"></div>
+          <div id="sb-results" class="sb-results"></div>
+          <div id="sb-win-bar" class="quiz-feedback hidden">
+            <strong id="sb-win-title">✅ TOUS LES TESTS PASSENT !</strong>
+            <button id="btn-sb-claim" class="cta-primary" type="button">VALIDER LA RÉCOMPENSE →</button>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Minimal 3D Photo Mode Floating Studio Bar -->
+      <div id="photo-hud" class="photo-hud-bar hidden" aria-label="Contrôles du Mode Photo 3D">
+        <div class="photo-row">
+          <span class="photo-badge">📸 STUDIO 3D · Glisse pour tourner</span>
+          <button id="btn-photo-capture" class="photo-snap-btn" type="button">📸 CAPTURER PNG</button>
+          <button id="btn-photo-exit" class="photo-exit-btn" type="button">✕ QUITTER</button>
+        </div>
+        <div class="photo-row photo-controls">
+          <button class="photo-chip active" data-pose="idle" type="button">🧍 Normal</button>
+          <button class="photo-chip" data-pose="attack" type="button">⚔️ Attaque</button>
+          <button class="photo-chip" data-pose="guard" type="button">🛡️ Garde</button>
+          <button class="photo-chip" data-pose="jump" type="button">✨ Saut</button>
+          <button id="btn-photo-weather" class="photo-chip" type="button">🌸 Météo</button>
+          <button id="btn-photo-time" class="photo-chip" type="button">☀️ Heure</button>
+          <button id="btn-photo-zin" class="photo-chip" type="button">🔍+</button>
+          <button id="btn-photo-zout" class="photo-chip" type="button">🔍−</button>
         </div>
       </div>
 

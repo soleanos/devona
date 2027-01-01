@@ -1,4 +1,43 @@
-export type ZoneId = "plaza" | "school" | "hideout";
+export type ZoneId = "plaza" | "school" | "hideout" | "rooftop";
+
+export type WeatherId = "clear" | "sakura" | "rain";
+
+export const WEATHER_CONFIGS: Record<
+  WeatherId,
+  {
+    id: WeatherId;
+    label: string;
+    icon: string;
+    bonusDesc: string;
+    creditMult: number;
+    trainAtkBonus: number;
+  }
+> = {
+  clear: {
+    id: "clear",
+    label: "CIEL CLAIR",
+    icon: "☀️",
+    bonusDesc: "Visibilité parfaite sur tout le Campus.",
+    creditMult: 1,
+    trainAtkBonus: 0,
+  },
+  sakura: {
+    id: "sakura",
+    label: "SAKURA",
+    icon: "🌸",
+    bonusDesc: "Vent de cerisiers : +25% ATQ à l'entraînement !",
+    creditMult: 1.1,
+    trainAtkBonus: 4,
+  },
+  rain: {
+    id: "rain",
+    label: "PLUIE NÉON",
+    icon: "🌧️",
+    bonusDesc: "Pluie cyber : +30% Crédits ¥ sur toutes tes activités !",
+    creditMult: 1.3,
+    trainAtkBonus: 0,
+  },
+};
 
 export type TimeSlot = 0 | 1 | 2; // 0 = MATIN, 1 = APRÈS-MIDI, 2 = SOIR
 
@@ -52,6 +91,7 @@ export interface BossChapter {
   bossName: string;
   bossMaxHp: number;
   deadlineDays: number;
+  hasRotatingLasers?: boolean;
   forms: {
     name: string;
     shortCue: string;
@@ -235,7 +275,40 @@ export const CHAPTERS: BossChapter[] = [
       },
     ],
     victoryLine:
-      "Légendaire ! Tu as brisé l'Architecte Corrompu et libéré toute l'Académie Devona !",
+      "Légendaire ! Tu as brisé l'Architecte Corrompu — le Noyau Quantique du Dragon Cyber s'ouvre !",
+  },
+  {
+    id: 3,
+    palaceName: "DONJON 4 · NOYAU QUANTIQUE",
+    bossName: "DRAGON CYBER · OMEGA",
+    bossMaxHp: 520,
+    deadlineDays: 7,
+    hasRotatingLasers: true,
+    forms: [
+      {
+        name: "AU SOL",
+        shortCue: "Utilise 🗡️ ÉPÉE !",
+        color: 0x00f5d4,
+        colorHex: "#00f5d4",
+        elevation: 0.4,
+      },
+      {
+        name: "EN VOL",
+        shortCue: "Utilise 🏹 ARC !",
+        color: 0xffc300,
+        colorHex: "#ffc300",
+        elevation: 3.8,
+      },
+      {
+        name: "BOUCLIER",
+        shortCue: "Utilise 💥 CHOC !",
+        color: 0xc084fc,
+        colorHex: "#c084fc",
+        elevation: 1.9,
+      },
+    ],
+    victoryLine:
+      "EXPLOIT ABSOLU ! Tu as vaincu le Dragon Cyber Oméga et sauvé l'Académie Devona !",
   },
 ];
 
@@ -245,7 +318,8 @@ export function createBossRushChapter(wave: number): BossChapter {
   const scaledHp = Math.round(base.bossMaxHp * (1 + (wave - 1) * 0.22));
   return {
     ...base,
-    id: Math.min(4, base.id + tier),
+    id: Math.min(5, base.id + tier),
+    hasRotatingLasers: base.hasRotatingLasers || wave >= 3,
     palaceName: `BOSS RUSH · VAGUE ${wave}`,
     bossName: tier > 0 ? `${base.bossName} MK-${tier + 1}` : `${base.bossName} (V${wave})`,
     bossMaxHp: scaledHp,

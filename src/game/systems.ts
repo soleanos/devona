@@ -1,8 +1,49 @@
-import { TimeSlot } from "./data";
+import { TimeSlot, WeatherId } from "./data";
 
 export type ConsumableId = "potion" | "tonic" | "overdrive";
 export type ChipId = "chip-vamp" | "chip-turbo" | "chip-crit" | "chip-aegis";
 export type ConfidantId = "nox" | "strategia" | "ally";
+export type TalentBranch = "lame" | "bastion" | "tech";
+export type QuestEventKind =
+  | "pr"
+  | "train"
+  | "dodge"
+  | "sandbox"
+  | "confidant"
+  | "boss";
+
+export interface TalentDef {
+  id: string;
+  branch: TalentBranch;
+  icon: string;
+  name: string;
+  desc: string;
+  cost: number;
+  requires?: string;
+}
+
+export interface AuraPreset {
+  id: string;
+  name: string;
+  hex: number;
+  cssHex: string;
+}
+
+export interface DailyQuestDef {
+  id: string;
+  kind: QuestEventKind;
+  icon: string;
+  title: string;
+  target: number;
+  rewardXp: number;
+  rewardCredits: number;
+}
+
+export interface DailyQuestProgress {
+  id: string;
+  progress: number;
+  claimed: boolean;
+}
 
 export interface ShopConsumable {
   id: ConsumableId;
@@ -84,6 +125,13 @@ export interface CombatPassives {
   chipBonusAtk: number;
   chipBonusHp: number;
   chipDamageReduce: number;
+  critChance: number;
+  ultDamageMult: number;
+  dodgeWindowMult: number;
+  styleRegenPerSec: number;
+  ultGainMult: number;
+  companionPowerMult: number;
+  creditMult: number;
 }
 
 export interface SaveDataV1 {
@@ -93,7 +141,13 @@ export interface SaveDataV1 {
   dayNumber: number;
   weekdayIdx: number;
   timeSlot: TimeSlot;
+  weather: WeatherId;
   daysLeft: number;
+  level: number;
+  xp: number;
+  talentPoints: number;
+  unlockedTalents: string[];
+  auraPresetId: string;
   bonusAtk: number;
   bonusMaxHp: number;
   bugsFixedTotal: number;
@@ -101,6 +155,9 @@ export interface SaveDataV1 {
   credits: number;
   nextMissionIdx: number;
   completedMissions: number[];
+  completedSandboxes: string[];
+  dailyQuests: DailyQuestProgress[];
+  dailyQuestDay: number;
   confidants: Record<ConfidantId, number>;
   inventory: Record<ConsumableId, number>;
   ownedChips: ChipId[];
@@ -117,6 +174,169 @@ export interface SaveDataV1 {
 }
 
 export const SAVE_STORAGE_KEY = "devona_3d_save_v1";
+
+export const MAX_LEVEL = 20;
+
+export function xpNeededForLevel(level: number): number {
+  return 100 + (level - 1) * 65;
+}
+
+export const TALENTS: TalentDef[] = [
+  {
+    id: "lame-1",
+    branch: "lame",
+    icon: "⚔️",
+    name: "Tranchant Cyber",
+    desc: "+12 ATQ permanente sur toutes tes attaques.",
+    cost: 1,
+  },
+  {
+    id: "lame-2",
+    branch: "lame",
+    icon: "💥",
+    name: "Frappe Critique",
+    desc: "22% de chance d'infliger un Coup Critique (x1.5 dégâts) !",
+    cost: 1,
+    requires: "lame-1",
+  },
+  {
+    id: "lame-3",
+    branch: "lame",
+    icon: "🔥",
+    name: "Fureur de Rupture",
+    desc: "+30% dégâts sur l'Attaque Ultime et l'Assaut Général !",
+    cost: 1,
+    requires: "lame-2",
+  },
+  {
+    id: "bastion-1",
+    branch: "bastion",
+    icon: "🛡️",
+    name: "Armure Titane",
+    desc: "+45 PV Max et -3 dégâts subis en combat.",
+    cost: 1,
+  },
+  {
+    id: "bastion-2",
+    branch: "bastion",
+    icon: "💨",
+    name: "Réflexes Félins",
+    desc: "Fenêtre d'Esquive Parfaite +40% plus tolérante.",
+    cost: 1,
+    requires: "bastion-1",
+  },
+  {
+    id: "bastion-3",
+    branch: "bastion",
+    icon: "💚",
+    name: "Flux Vital",
+    desc: "Régénère +3 PV/sec tant que ton Rang de Style est A, S ou SSS !",
+    cost: 1,
+    requires: "bastion-2",
+  },
+  {
+    id: "tech-1",
+    branch: "tech",
+    icon: "⚡",
+    name: "Overclock ATB",
+    desc: "Jauges ATB et Ultime chargent +25% plus vite.",
+    cost: 1,
+  },
+  {
+    id: "tech-2",
+    branch: "tech",
+    icon: "🤖",
+    name: "IA Compagnon+",
+    desc: "Ton allié 3D IA attaque +40% plus fort et plus souvent !",
+    cost: 1,
+    requires: "tech-1",
+  },
+  {
+    id: "tech-3",
+    branch: "tech",
+    icon: "💰",
+    name: "Mineur de Crédits",
+    desc: "+25% Crédits ¥ sur toutes tes récompenses !",
+    cost: 1,
+    requires: "tech-2",
+  },
+];
+
+export const AURA_PRESETS: AuraPreset[] = [
+  { id: "cyan", name: "Cyan Néon", hex: 0x00f5d4, cssHex: "#00f5d4" },
+  { id: "gold", name: "Or Solaire", hex: 0xffc300, cssHex: "#ffc300" },
+  { id: "crimson", name: "Cramoisi Phantom", hex: 0xff2a6d, cssHex: "#ff2a6d" },
+  { id: "violet", name: "Violet Quantique", hex: 0xc084fc, cssHex: "#c084fc" },
+  { id: "emerald", name: "Matrix Vert", hex: 0x22c55e, cssHex: "#22c55e" },
+  { id: "sakura", name: "Rose Sakura", hex: 0xf472b6, cssHex: "#f472b6" },
+];
+
+export const DAILY_QUEST_POOL: DailyQuestDef[] = [
+  {
+    id: "q-pr",
+    kind: "pr",
+    icon: "🐛",
+    title: "Merger 1 Pull Request à l'École",
+    target: 1,
+    rewardXp: 80,
+    rewardCredits: 160,
+  },
+  {
+    id: "q-train",
+    kind: "train",
+    icon: "⚡",
+    title: "Terminer 1 Défi au Cristal 3D",
+    target: 1,
+    rewardXp: 75,
+    rewardCredits: 150,
+  },
+  {
+    id: "q-sandbox",
+    kind: "sandbox",
+    icon: "💻",
+    title: "Réussir 1 Défi Code Sandbox Live",
+    target: 1,
+    rewardXp: 95,
+    rewardCredits: 200,
+  },
+  {
+    id: "q-confidant",
+    kind: "confidant",
+    icon: "🤝",
+    title: "Passer un moment avec un Confidant",
+    target: 1,
+    rewardXp: 70,
+    rewardCredits: 140,
+  },
+  {
+    id: "q-dodge",
+    kind: "dodge",
+    icon: "💨",
+    title: "Réussir 2 Esquives Parfaites en Donjon",
+    target: 2,
+    rewardXp: 90,
+    rewardCredits: 180,
+  },
+  {
+    id: "q-boss",
+    kind: "boss",
+    icon: "🔥",
+    title: "Vaincre 1 Boss (Campagne ou Rush)",
+    target: 1,
+    rewardXp: 120,
+    rewardCredits: 240,
+  },
+];
+
+export function generateDailyQuests(dayNumber: number): DailyQuestProgress[] {
+  const start = (dayNumber * 2) % DAILY_QUEST_POOL.length;
+  const picked: DailyQuestProgress[] = [];
+  for (let i = 0; i < 3; i++) {
+    const def = DAILY_QUEST_POOL[(start + i) % DAILY_QUEST_POOL.length];
+    picked.push({ id: def.id, progress: 0, claimed: false });
+  }
+  return picked;
+}
 
 export const SHOP_CONSUMABLES: ShopConsumable[] = [
   {
@@ -530,6 +750,27 @@ export const TROPHIES: TrophyDef[] = [
     desc: "Vaincre au moins 2 Boss d'affilée en mode Boss Rush.",
     rewardCredits: 240,
   },
+  {
+    id: "sandbox_coder",
+    icon: "💻",
+    name: "Hacker Sandbox",
+    desc: "Valider un défi de code JavaScript en direct dans le Mini-IDE.",
+    rewardCredits: 180,
+  },
+  {
+    id: "dragon_slayer",
+    icon: "🐉",
+    name: "Tueur de Dragon Cyber",
+    desc: "Vaincre le Dragon Cyber Oméga dans le Donjon 4.",
+    rewardCredits: 320,
+  },
+  {
+    id: "photo_artist",
+    icon: "📸",
+    name: "Photographe 3D",
+    desc: "Capturer une photo souvenir depuis le Mode Photo 3D.",
+    rewardCredits: 100,
+  },
 ];
 
 export const CHRONO_QUESTIONS: ChronoQuestion[] = [
@@ -674,24 +915,35 @@ export const CHRONO_QUESTIONS: ChronoQuestion[] = [
 export function computeCombatPassives(
   confidants: Record<ConfidantId, number>,
   equippedChip: ChipId | null,
+  unlockedTalents: Set<string> = new Set(),
 ): CombatPassives {
   const chip = SHOP_CHIPS.find((c) => c.id === equippedChip) ?? null;
+  const has = (id: string) => unlockedTalents.has(id);
   return {
     atbCost: confidants.strategia >= 2 ? 85 : 100,
-    atbRateMult: chip ? chip.atbRateMult : 1,
+    atbRateMult: (chip ? chip.atbRateMult : 1) * (has("tech-1") ? 1.25 : 1),
     staggerBonusMult:
       (confidants.strategia >= 1 ? 1.2 : 1) *
       (chip ? chip.staggerBonusMult : 1),
     assistCooldownMult: confidants.nox >= 2 ? 0.65 : 1,
     assistDamageMult: confidants.ally >= 1 ? 1.25 : 1,
     assistHeal: confidants.ally >= 2 ? 20 : 0,
-    allOutDamageMult: confidants.ally >= 3 ? 1.4 : 1,
+    allOutDamageMult:
+      (confidants.ally >= 3 ? 1.4 : 1) * (has("lame-3") ? 1.3 : 1),
     endureOnce: confidants.nox >= 3,
     weakHealBonus: confidants.strategia >= 3 ? 10 : 0,
     lifestealOnFinisher: chip ? chip.lifestealOnFinisher : 0,
-    chipBonusAtk: chip ? chip.bonusAtk : 0,
-    chipBonusHp: chip ? chip.bonusHp : 0,
-    chipDamageReduce: chip ? chip.damageReduce : 0,
+    chipBonusAtk: (chip ? chip.bonusAtk : 0) + (has("lame-1") ? 12 : 0),
+    chipBonusHp: (chip ? chip.bonusHp : 0) + (has("bastion-1") ? 45 : 0),
+    chipDamageReduce:
+      (chip ? chip.damageReduce : 0) + (has("bastion-1") ? 3 : 0),
+    critChance: has("lame-2") ? 0.22 : 0,
+    ultDamageMult: has("lame-3") ? 1.3 : 1,
+    dodgeWindowMult: has("bastion-2") ? 1.4 : 1,
+    styleRegenPerSec: has("bastion-3") ? 3 : 0,
+    ultGainMult: has("tech-1") ? 1.25 : 1,
+    companionPowerMult: has("tech-2") ? 1.4 : 1,
+    creditMult: has("tech-3") ? 1.25 : 1,
   };
 }
 
@@ -701,18 +953,33 @@ export function loadSaveData(): SaveDataV1 | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SaveDataV1>;
     if (parsed.version !== 1) return null;
+    const dayNum = typeof parsed.dayNumber === "number" ? parsed.dayNumber : 12;
+    const weatherValid =
+      parsed.weather === "clear" ||
+      parsed.weather === "sakura" ||
+      parsed.weather === "rain";
     return {
       version: 1,
       heroIndex: typeof parsed.heroIndex === "number" ? parsed.heroIndex : 0,
       chapterIndex:
         typeof parsed.chapterIndex === "number" ? parsed.chapterIndex : 0,
-      dayNumber: typeof parsed.dayNumber === "number" ? parsed.dayNumber : 12,
+      dayNumber: dayNum,
       weekdayIdx: typeof parsed.weekdayIdx === "number" ? parsed.weekdayIdx : 0,
       timeSlot:
         parsed.timeSlot === 0 || parsed.timeSlot === 1 || parsed.timeSlot === 2
           ? parsed.timeSlot
           : 0,
+      weather: weatherValid ? parsed.weather! : "sakura",
       daysLeft: typeof parsed.daysLeft === "number" ? parsed.daysLeft : 5,
+      level: typeof parsed.level === "number" ? parsed.level : 1,
+      xp: typeof parsed.xp === "number" ? parsed.xp : 0,
+      talentPoints:
+        typeof parsed.talentPoints === "number" ? parsed.talentPoints : 1,
+      unlockedTalents: Array.isArray(parsed.unlockedTalents)
+        ? parsed.unlockedTalents
+        : [],
+      auraPresetId:
+        typeof parsed.auraPresetId === "string" ? parsed.auraPresetId : "cyan",
       bonusAtk: typeof parsed.bonusAtk === "number" ? parsed.bonusAtk : 0,
       bonusMaxHp: typeof parsed.bonusMaxHp === "number" ? parsed.bonusMaxHp : 0,
       bugsFixedTotal:
@@ -725,6 +992,17 @@ export function loadSaveData(): SaveDataV1 | null {
       completedMissions: Array.isArray(parsed.completedMissions)
         ? parsed.completedMissions
         : [],
+      completedSandboxes: Array.isArray(parsed.completedSandboxes)
+        ? parsed.completedSandboxes
+        : [],
+      dailyQuests:
+        Array.isArray(parsed.dailyQuests) && parsed.dailyQuests.length > 0
+          ? parsed.dailyQuests
+          : generateDailyQuests(dayNum),
+      dailyQuestDay:
+        typeof parsed.dailyQuestDay === "number"
+          ? parsed.dailyQuestDay
+          : dayNum,
       confidants: {
         nox: parsed.confidants?.nox ?? 0,
         strategia: parsed.confidants?.strategia ?? 0,

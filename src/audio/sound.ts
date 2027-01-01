@@ -1,7 +1,12 @@
+export type JukeboxMode = "auto" | "campus" | "faille" | "lofi" | "cyber";
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private music = new Audio();
   private currentTrack = "";
+  public jukeboxMode: JukeboxMode = "auto";
+  private synthTimer: number | null = null;
+  private synthStep = 0;
   public muted = false;
 
   constructor() {
@@ -10,8 +15,9 @@ export class SoundEngine {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         this.music.pause();
-      } else if (!this.muted && this.currentTrack) {
-        this.music.play().catch(() => {});
+        this.stopSynthLoop();
+      } else if (!this.muted) {
+        this.resumeActiveAudio();
       }
     });
   }
@@ -31,14 +37,108 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  public unlock() {
-    this.ensureCtx();
-    if (!this.muted && this.currentTrack) {
+  private stopSynthLoop() {
+    if (this.synthTimer !== null) {
+      window.clearInterval(this.synthTimer);
+      this.synthTimer = null;
+    }
+  }
+
+  private startSynthLoop(style: "lofi" | "cyber") {
+    this.stopSynthLoop();
+    this.music.pause();
+    const tempoMs = style === "lofi" ? 460 : 210;
+    const lofiChords = [
+      [261.63, 329.63, 392.0, 493.88],
+      [220.0, 261.63, 329.63, 392.0],
+      [174.61, 220.0, 261.63, 329.63],
+      [196.0, 246.94, 293.66, 392.0],
+    ];
+    const cyberBass = [110, 110, 130.81, 146.83, 164.81, 146.83, 130.81, 98];
+
+    this.synthTimer = window.setInterval(() => {
+      if (this.muted || document.hidden) return;
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      if (style === "lofi") {
+        if (this.synthStep % 2 === 0) {
+          const chord = lofiChords[(this.synthStep / 2) % lofiChords.length];
+          chord.forEach((freq) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now);
+            g.gain.setValueAtTime(0.018, now);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
+            osc.connect(g).connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.88);
+          });
+        }
+      } else {
+        const freq = cyberBass[this.synthStep % cyberBass.length];
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.032, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.19);
+        if (this.synthStep % 4 === 0) {
+          const lead = ctx.createOscillator();
+          const lg = ctx.createGain();
+          lead.type = "sine";
+          lead.frequency.setValueAtTime(freq * 4, now);
+          lg.gain.setValueAtTime(0.025, now);
+          lg.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          lead.connect(lg).connect(ctx.destination);
+          lead.start(now);
+          lead.stop(now + 0.34);
+        }
+      }
+      this.synthStep++;
+    }, tempoMs);
+  }
+
+  private resumeActiveAudio() {
+    if (this.jukeboxMode === "lofi" || this.jukeboxMode === "cyber") {
+      this.startSynthLoop(this.jukeboxMode);
+    } else if (this.currentTrack) {
       this.music.play().catch(() => {});
     }
   }
 
+  public setJukeboxMode(mode: JukeboxMode) {
+    this.jukeboxMode = mode;
+    if (mode === "lofi" || mode === "cyber") {
+      if (!this.muted) this.startSynthLoop(mode);
+      return;
+    }
+    this.stopSynthLoop();
+    const target =
+      mode === "auto" ? (this.currentTrack || "campus") : mode;
+    if (this.currentTrack !== target) {
+      this.currentTrack = target;
+      this.music.src = `assets/audio/${target}.mp3`;
+    }
+    if (!this.muted) {
+      this.music.play().catch(() => {});
+    }
+  }
+
+  public unlock() {
+    this.ensureCtx();
+    if (!this.muted) {
+      this.resumeActiveAudio();
+    }
+  }
+
   public playTrack(track: "campus" | "faille") {
+    if (this.jukeboxMode !== "auto") return;
+    this.stopSynthLoop();
     if (this.currentTrack !== track) {
       this.currentTrack = track;
       this.music.src = `assets/audio/${track}.mp3`;
@@ -52,10 +152,44 @@ export class SoundEngine {
     this.muted = !this.muted;
     if (this.muted) {
       this.music.pause();
-    } else if (this.currentTrack) {
-      this.music.play().catch(() => {});
+      this.stopSynthLoop();
+    } else {
+      this.resumeActiveAudio();
     }
     return this.muted;
+  }
+
+  public levelUpFanfare() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
+      const now = ctx.currentTime + i * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    });
+  }
+
+  public cameraShutter() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(1400, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.055);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
   }
 
   public uiClick() {

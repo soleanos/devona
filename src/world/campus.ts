@@ -1,5 +1,11 @@
 import * as THREE from "three";
-import { HeroConfig, TIME_SLOTS, TimeSlot, ZoneId } from "../game/data";
+import {
+  HeroConfig,
+  TIME_SLOTS,
+  TimeSlot,
+  WeatherId,
+  ZoneId,
+} from "../game/data";
 import { CharacterRig, createCharacterRig } from "./character";
 import {
   createAcademyBannerTexture,
@@ -27,7 +33,10 @@ export interface ZoneInteractable {
     | "shop"
     | "confidant-ally"
     | "confidant-strategia"
-    | "chrono";
+    | "chrono"
+    | "sandbox"
+    | "photo"
+    | "jukebox";
 }
 
 export interface RadarPoint {
@@ -156,32 +165,38 @@ export class CampusWorld {
     plaza: new THREE.Group(),
     school: new THREE.Group(),
     hideout: new THREE.Group(),
+    rooftop: new THREE.Group(),
   };
   private zoneInteractables: Record<ZoneId, ZoneInteractable[]> = {
     plaza: [],
     school: [],
     hideout: [],
+    rooftop: [],
   };
   private zoneObstacles: Record<ZoneId, Obstacle[]> = {
     plaza: [],
     school: [],
     hideout: [],
+    rooftop: [],
   };
   private zoneBounds: Record<ZoneId, number> = {
     plaza: 22.4,
     school: 10.6,
     hideout: 11.4,
+    rooftop: 15.8,
   };
   private zoneSpawns: Record<ZoneId, THREE.Vector3> = {
     plaza: new THREE.Vector3(0, 0, 8.5),
     school: new THREE.Vector3(0, 0, 4.2),
     hideout: new THREE.Vector3(0, 0, 6.2),
+    rooftop: new THREE.Vector3(0, 0, 9.2),
   };
 
   private sunDir: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private heroLight: THREE.PointLight;
   private skyDomeMat: THREE.MeshBasicMaterial | null = null;
+  private rooftopSkyMat: THREE.MeshBasicMaterial | null = null;
   private skyTextures: Record<TimeSlot, THREE.CanvasTexture> | null = null;
   private lampGlowMat: THREE.MeshStandardMaterial | null = null;
   private plazaAllyRig: CharacterRig | null = null;
@@ -189,6 +204,12 @@ export class CampusWorld {
   private portalRings: THREE.Mesh[] = [];
   private npcRigs: CharacterRig[] = [];
   private particles: THREE.Points;
+  private particleMat: THREE.PointsMaterial;
+  public weather: WeatherId = "sakura";
+  public photoMode = false;
+  public photoPose: "idle" | "attack" | "guard" | "jump" = "idle";
+  public photoZoom = 4.6;
+  private customAuraHex: number | null = null;
 
   constructor(hero: HeroConfig) {
     this.hemi = new THREE.HemisphereLight(0xb8dcff, 0x5c4738, 0.62);
@@ -210,43 +231,41 @@ export class CampusWorld {
     this.buildPlaza(texLoader);
     this.buildSchool();
     this.buildHideout(texLoader);
+    this.buildRooftop();
 
     this.group.add(
       this.zoneGroups.plaza,
       this.zoneGroups.school,
       this.zoneGroups.hideout,
+      this.zoneGroups.rooftop,
     );
 
-    // Floating sunlit dust & cyan data-mote particles
-    const count = 160;
+    // Dynamic 3D Weather Particle System (Sunlit Motes / Sakura Petals / Neon Rain!)
+    const count = 240;
     const posArr = new Float32Array(count * 3);
     const colArr = new Float32Array(count * 3);
-    const c1 = new THREE.Color(0x00f5d4);
-    const c2 = new THREE.Color(0xfef08a);
     for (let i = 0; i < count; i++) {
-      const rad = 2 + Math.random() * 20;
+      const rad = 1.5 + Math.random() * 21;
       const a = Math.random() * Math.PI * 2;
       posArr[i * 3] = Math.cos(a) * rad;
-      posArr[i * 3 + 1] = 0.5 + Math.random() * 10;
+      posArr[i * 3 + 1] = 0.5 + Math.random() * 13;
       posArr[i * 3 + 2] = Math.sin(a) * rad;
-      const col = Math.random() > 0.45 ? c1 : c2;
-      colArr[i * 3] = col.r;
-      colArr[i * 3 + 1] = col.g;
-      colArr[i * 3 + 2] = col.b;
+      colArr[i * 3] = 1;
+      colArr[i * 3 + 1] = 0.72;
+      colArr[i * 3 + 2] = 0.85;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
     pGeo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
-    this.particles = new THREE.Points(
-      pGeo,
-      new THREE.PointsMaterial({
-        size: 0.16,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.72,
-      }),
-    );
+    this.particleMat = new THREE.PointsMaterial({
+      size: 0.22,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.82,
+    });
+    this.particles = new THREE.Points(pGeo, this.particleMat);
     this.group.add(this.particles);
+    this.applyWeather("sakura");
 
     this.player = createCharacterRig(hero.preset);
     this.player.root.position.copy(this.playerPos);
@@ -874,6 +893,19 @@ export class CampusWorld {
       radius: 3.9,
       accentHex: "#00f5d4",
     });
+
+    // South Arch: TOIT-OBSERVATOIRE (Sandbox Code Live + Mode Photo 3D + Jukebox!)
+    this.addZoneArch(g, 0, 17.8, Math.PI, 0xc084fc);
+    inter.push({
+      id: "door-rooftop",
+      kind: "travel",
+      targetZone: "rooftop",
+      label: "🔭 MONTER AU TOIT-OBSERVATOIRE",
+      sublabel: "Vue panoramique · Sandbox JS, Mode Photo & Jukebox",
+      position: new THREE.Vector3(0, 3.2, 17.4),
+      radius: 4.4,
+      accentHex: "#c084fc",
+    });
   }
 
   private buildSchool() {
@@ -1499,16 +1531,307 @@ export class CampusWorld {
     parent.add(arch);
   }
 
+  private buildRooftop() {
+    const g = this.zoneGroups.rooftop;
+    const obs = this.zoneObstacles.rooftop;
+    const inter = this.zoneInteractables.rooftop;
+
+    // Panoramic sky dome shared with dynamic Morning / Sunset / Evening textures!
+    this.rooftopSkyMat = new THREE.MeshBasicMaterial({
+      map: this.skyTextures ? this.skyTextures[0] : this.createSkyDomeTexture(0),
+      side: THREE.BackSide,
+      fog: false,
+    });
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(140, 32, 20),
+      this.rooftopSkyMat,
+    );
+    g.add(sky);
+
+    // Elevated Sky-Deck Marble & Slate Observatory Platform
+    const floorTex = createCampusFloorTextures();
+    const deck = new THREE.Mesh(
+      new THREE.CylinderGeometry(17.2, 16.0, 1.2, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        map: floorTex.map,
+        emissive: 0x38bdf8,
+        emissiveMap: floorTex.emissiveMap,
+        emissiveIntensity: 0.35,
+        roughness: 0.38,
+        metalness: 0.42,
+      }),
+    );
+    deck.position.y = -0.6;
+    deck.receiveShadow = true;
+    g.add(deck);
+
+    // Glowing Observatory Compass Ring
+    const compassRing = new THREE.Mesh(
+      new THREE.RingGeometry(11.6, 12.1, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xc084fc,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+      }),
+    );
+    compassRing.rotation.x = -Math.PI / 2;
+    compassRing.position.y = 0.03;
+    g.add(compassRing);
+
+    // Glass & Chrome Perimeter Railing Posts
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.1,
+      metalness: 0.2,
+    });
+    const railRing = new THREE.Mesh(
+      new THREE.TorusGeometry(16.6, 0.08, 8, 48),
+      postMat,
+    );
+    railRing.rotation.x = Math.PI / 2;
+    railRing.position.y = 1.25;
+    g.add(railRing);
+
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.09, 1.3, 8),
+        postMat,
+      );
+      post.position.set(Math.sin(a) * 16.6, 0.65, Math.cos(a) * 16.6);
+      g.add(post);
+      if (i % 2 === 0) {
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(3.1, 1.05, 0.06),
+          glassMat,
+        );
+        const mid = a + Math.PI / 16;
+        panel.position.set(Math.sin(mid) * 16.55, 0.6, Math.cos(mid) * 16.55);
+        panel.lookAt(0, 0.6, 0);
+        g.add(panel);
+      }
+    }
+
+    // Center-North Celestial Telescope & Rotating Holographic Solar Orrery!
+    const orreryGroup = new THREE.Group();
+    orreryGroup.position.set(0, 0, -6.4);
+    const basePed = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.4, 2.8, 0.7, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.35,
+        metalness: 0.65,
+      }),
+    );
+    basePed.position.y = 0.35;
+    orreryGroup.add(basePed);
+
+    const holoSun = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.95, 1),
+      new THREE.MeshStandardMaterial({
+        color: 0xffc300,
+        emissive: 0xffb703,
+        emissiveIntensity: 1.9,
+        roughness: 0.15,
+      }),
+    );
+    holoSun.position.y = 3.2;
+    orreryGroup.add(holoSun);
+    this.animatedSpinners.push(holoSun);
+
+    [2.1, 2.9, 3.6].forEach((rad, i) => {
+      const orbitRing = new THREE.Mesh(
+        new THREE.TorusGeometry(rad, 0.055, 8, 40),
+        new THREE.MeshBasicMaterial({
+          color: i === 0 ? 0x00f5d4 : i === 1 ? 0xc084fc : 0xffc300,
+          transparent: true,
+          opacity: 0.85,
+        }),
+      );
+      orbitRing.position.y = 3.2;
+      orbitRing.rotation.set(0.55 + i * 0.4, i * 0.7, 0.25);
+      orreryGroup.add(orbitRing);
+      this.animatedSpinners.push(orbitRing);
+    });
+    g.add(orreryGroup);
+    obs.push({ x: 0, z: -6.4, r: 2.8 });
+
+    // West Platform: 💻 TERMINAL SANDBOX CODE LIVE (Real JS IDE!)
+    const sbGroup = new THREE.Group();
+    sbGroup.position.set(-7.6, 0, -1.6);
+    sbGroup.rotation.y = Math.PI * 0.35;
+    const sbDesk = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 1.1, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.7 }),
+    );
+    sbDesk.position.y = 0.55;
+    const sbScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(1.9, 1.15, 0.08),
+      new THREE.MeshStandardMaterial({
+        color: 0x22c55e,
+        emissive: 0x10b981,
+        emissiveIntensity: 1.5,
+      }),
+    );
+    sbScreen.position.set(0, 1.65, -0.2);
+    sbGroup.add(sbDesk, sbScreen);
+    g.add(sbGroup);
+    obs.push({ x: -7.6, z: -1.6, r: 1.5 });
+    inter.push({
+      id: "rooftop-sandbox",
+      kind: "activity",
+      activityId: "sandbox",
+      label: "💻 TERMINAL SANDBOX JS LIVE",
+      sublabel: "Écris du vrai code JS et lance les tests unitaires (+XP & ¥)",
+      position: new THREE.Vector3(-7.6, 2.5, -1.6),
+      radius: 4.1,
+      accentHex: "#22c55e",
+    });
+
+    // East-North Platform: 📸 SPOT MODE PHOTO 3D
+    const photoSpot = new THREE.Group();
+    photoSpot.position.set(7.6, 0, -2.0);
+    const tripod = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.55, 1.5, 6),
+      postMat,
+    );
+    tripod.position.y = 0.75;
+    const camLens = new THREE.Mesh(
+      new THREE.TorusGeometry(0.45, 0.08, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffc300 }),
+    );
+    camLens.position.y = 1.95;
+    photoSpot.add(tripod, camLens);
+    this.animatedSpinners.push(camLens);
+    g.add(photoSpot);
+    obs.push({ x: 7.6, z: -2.0, r: 1.1 });
+    inter.push({
+      id: "rooftop-photo",
+      kind: "activity",
+      activityId: "photo",
+      label: "📸 MODE PHOTO 3D PANORAMA",
+      sublabel: "Caméra libre, poses du héros, météo & capture PNG",
+      position: new THREE.Vector3(7.6, 2.5, -2.0),
+      radius: 4.0,
+      accentHex: "#ffc300",
+    });
+
+    // East-South Platform: 🎵 BORNE JUKEBOX SYNTHÉ
+    const jbGroup = new THREE.Group();
+    jbGroup.position.set(7.2, 0, 5.2);
+    const jbBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.75, 2.1, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e1b4b,
+        emissive: 0xc084fc,
+        emissiveIntensity: 0.75,
+        roughness: 0.25,
+        metalness: 0.7,
+      }),
+    );
+    jbBody.position.y = 1.05;
+    jbGroup.add(jbBody);
+    g.add(jbGroup);
+    obs.push({ x: 7.2, z: 5.2, r: 1.1 });
+    inter.push({
+      id: "rooftop-jukebox",
+      kind: "activity",
+      activityId: "jukebox",
+      label: "🎵 JUKEBOX SYNTHÉ DEVONA",
+      sublabel: "Change la musique (Lo-Fi, Cyber Synthwave, Académie)",
+      position: new THREE.Vector3(7.2, 2.5, 5.2),
+      radius: 3.8,
+      accentHex: "#c084fc",
+    });
+
+    // South Elevator Arch back to Central Plaza
+    this.addZoneArch(g, 0, 14.5, 0, 0x00f5d4);
+    inter.push({
+      id: "rooftop-exit",
+      kind: "travel",
+      targetZone: "plaza",
+      label: "← DESCENDRE PLACE CENTRALE",
+      sublabel: "Quitter le Toit-Observatoire",
+      position: new THREE.Vector3(0, 3.0, 14.0),
+      radius: 4.0,
+      accentHex: "#00f5d4",
+    });
+  }
+
   public setZone(zone: ZoneId) {
     this.currentZone = zone;
     this.zoneGroups.plaza.visible = zone === "plaza";
     this.zoneGroups.school.visible = zone === "school";
     this.zoneGroups.hideout.visible = zone === "hideout";
+    this.zoneGroups.rooftop.visible = zone === "rooftop";
+    this.particles.visible = zone === "plaza" || zone === "rooftop";
     this.playerPos.copy(this.zoneSpawns[zone]);
     this.playerYaw = Math.PI;
     this.cameraYaw = 0;
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
+  }
+
+  public applyWeather(weather: WeatherId) {
+    this.weather = weather;
+    const cAttr = this.particles.geometry.getAttribute(
+      "color",
+    ) as THREE.BufferAttribute;
+    const c1 = new THREE.Color(
+      weather === "sakura"
+        ? 0xf472b6
+        : weather === "rain"
+          ? 0x38bdf8
+          : 0x00f5d4,
+    );
+    const c2 = new THREE.Color(
+      weather === "sakura"
+        ? 0xfbcfe8
+        : weather === "rain"
+          ? 0xbae6fd
+          : 0xfef08a,
+    );
+    for (let i = 0; i < cAttr.count; i++) {
+      const col = i % 3 === 0 ? c2 : c1;
+      cAttr.setXYZ(i, col.r, col.g, col.b);
+    }
+    cAttr.needsUpdate = true;
+    this.particleMat.size =
+      weather === "sakura" ? 0.28 : weather === "rain" ? 0.14 : 0.16;
+    this.particleMat.opacity =
+      weather === "sakura" ? 0.92 : weather === "rain" ? 0.78 : 0.7;
+  }
+
+  public setHeroAura(hex: number) {
+    this.customAuraHex = hex;
+    this.heroLight.color.setHex(hex);
+    this.player.setAuraColor(hex);
+  }
+
+  public setPhotoMode(
+    active: boolean,
+    pose?: "idle" | "attack" | "guard" | "jump",
+  ) {
+    this.photoMode = active;
+    if (pose) this.photoPose = pose;
+    if (active) {
+      this.photoZoom = 4.4;
+      this.cameraPitch = 0.22;
+      this.cameraYaw = this.playerYaw;
+    }
+  }
+
+  public adjustPhotoZoom(delta: number) {
+    this.photoZoom = Math.max(2.6, Math.min(9.5, this.photoZoom + delta));
   }
 
   public getTimeAtmosphere(slot: TimeSlot): {
@@ -1517,6 +1840,14 @@ export class CampusWorld {
     fogDensity: number;
     exposure: number;
   } {
+    if (this.weather === "rain" && slot === 0) {
+      return {
+        bgHex: 0x334155,
+        fogHex: 0x475569,
+        fogDensity: 0.011,
+        exposure: 0.72,
+      };
+    }
     if (slot === 0) {
       return {
         bgHex: 0x5fa8e6,
@@ -1543,10 +1874,17 @@ export class CampusWorld {
 
   public applyTimeSlot(slot: TimeSlot) {
     const cfg = TIME_SLOTS[slot];
-    this.sunDir.intensity = cfg.lightIntensity;
-    if (this.skyDomeMat && this.skyTextures) {
-      this.skyDomeMat.map = this.skyTextures[slot];
-      this.skyDomeMat.needsUpdate = true;
+    this.sunDir.intensity =
+      this.weather === "rain" ? cfg.lightIntensity * 0.82 : cfg.lightIntensity;
+    if (this.skyTextures) {
+      if (this.skyDomeMat) {
+        this.skyDomeMat.map = this.skyTextures[slot];
+        this.skyDomeMat.needsUpdate = true;
+      }
+      if (this.rooftopSkyMat) {
+        this.rooftopSkyMat.map = this.skyTextures[slot];
+        this.rooftopSkyMat.needsUpdate = true;
+      }
     }
     if (slot === 0) {
       this.sunDir.position.set(18, 32, 16);
@@ -1596,7 +1934,9 @@ export class CampusWorld {
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerYaw;
     this.group.add(this.player.root);
-    this.heroLight.color.setHex(hero.accentColor);
+    const auraHex = this.customAuraHex ?? hero.accentColor;
+    this.heroLight.color.setHex(auraHex);
+    this.player.setAuraColor(auraHex);
 
     // Ensure Plaza Squad Ally NPC doesn't duplicate the player's own hero!
     if (this.plazaAllyRig) {
@@ -2280,9 +2620,23 @@ export class CampusWorld {
       "position",
     ) as THREE.BufferAttribute;
     for (let i = 0; i < pAttr.count; i++) {
-      let y = pAttr.getY(i) + dt * 0.35;
-      if (y > 11) y = 0.4;
-      pAttr.setY(i, y);
+      let x = pAttr.getX(i);
+      let y = pAttr.getY(i);
+      let z = pAttr.getZ(i);
+      if (this.weather === "rain") {
+        y -= dt * 11.5;
+        if (y < 0.2) y = 13.5;
+      } else if (this.weather === "sakura") {
+        y -= dt * 1.35;
+        x += Math.sin(time * 1.6 + i) * dt * 0.9 + dt * 0.55;
+        z += Math.cos(time * 1.2 + i) * dt * 0.45;
+        if (y < 0.2) y = 12.8;
+        if (x > 22) x = -22;
+      } else {
+        y += dt * 0.35;
+        if (y > 11.5) y = 0.4;
+      }
+      pAttr.setXYZ(i, x, y, z);
     }
     pAttr.needsUpdate = true;
 
@@ -2302,6 +2656,55 @@ export class CampusWorld {
     }
 
     const portraitBoost = Math.max(0, 1 - camera.aspect);
+
+    // 3D Photo Mode: freeze movement, strike selected hero pose, free camera orbit & zoom!
+    if (this.photoMode && !isTitleMode) {
+      if (Math.abs(input.camTurn) > 0.05) {
+        this.cameraYaw -= input.camTurn * dt * 2.1;
+      }
+      if (Math.abs(input.moveX) > 0.05) {
+        this.cameraYaw -= input.moveX * dt * 2.0;
+      }
+      if (Math.abs(input.moveZ) > 0.05) {
+        this.adjustPhotoZoom(input.moveZ * dt * 3.8);
+      }
+      const poseAttack =
+        this.photoPose === "attack" ? 0.45 + Math.sin(time * 2.2) * 0.1 : 0;
+      const poseGuard = this.photoPose === "guard";
+      const poseAir = this.photoPose === "jump";
+      this.player.root.position.set(
+        this.playerPos.x,
+        poseAir ? 0.65 + Math.sin(time * 3) * 0.12 : 0,
+        this.playerPos.z,
+      );
+      this.player.root.rotation.y = this.playerYaw;
+      this.player.auraRing.position.y =
+        0.03 - this.player.root.position.y;
+      this.player.updateAnim(
+        dt,
+        time,
+        0,
+        poseAttack,
+        poseGuard,
+        false,
+        2,
+        poseAir,
+      );
+      const pCam = new THREE.Vector3(
+        this.playerPos.x +
+          Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * this.photoZoom,
+        1.5 + Math.sin(this.cameraPitch) * this.photoZoom,
+        this.playerPos.z +
+          Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * this.photoZoom,
+      );
+      camera.position.lerp(pCam, Math.min(1, dt * 10));
+      this.camLookSmooth.lerp(
+        new THREE.Vector3(this.playerPos.x, 1.35, this.playerPos.z),
+        Math.min(1, dt * 12),
+      );
+      camera.lookAt(this.camLookSmooth);
+      return null;
+    }
 
     if (isTitleMode) {
       this.player.root.position.set(0, 0, 8.5);

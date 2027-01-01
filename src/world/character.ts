@@ -14,6 +14,7 @@ export interface CharacterRig {
   weaponGroup: THREE.Group;
   auraRing: THREE.Mesh;
   setWeaponMode: (mode: 0 | 1 | 2) => void;
+  setAuraColor: (hex: number) => void;
   loadCustomModel: (url: string) => Promise<void>;
   updateAnim: (
     dt: number,
@@ -521,11 +522,16 @@ export function createCharacterRig(
     activeVrm.update(dt);
   };
 
+  const setAuraColor = (hex: number) => {
+    (auraRing.material as THREE.MeshBasicMaterial).color.setHex(hex);
+  };
+
   return {
     root,
     weaponGroup,
     auraRing,
     setWeaponMode,
+    setAuraColor,
     loadCustomModel: loadModelUrl,
     updateAnim,
   };

@@ -54,7 +54,7 @@ interface ActiveVfx {
 }
 
 interface GroundHazard {
-  kind: "circle" | "ring";
+  kind: "circle" | "ring" | "laser";
   mesh: THREE.Group;
   fillMesh: THREE.Mesh;
   x: number;
@@ -63,6 +63,8 @@ interface GroundHazard {
   age: number;
   duration: number;
   resolved: boolean;
+  angle?: number;
+  hitCd?: number;
 }
 
 export class CombatArena {
@@ -76,6 +78,15 @@ export class CombatArena {
   private squadAllies: HeroConfig[];
   private allyCursor = 0;
 
+  // Live 3D AI Companion fighting alongside the hero!
+  private companionRig: CharacterRig;
+  private companionConfig: HeroConfig;
+  private companionPos = new THREE.Vector3(-4.2, 0, 5.8);
+  private companionYaw = Math.PI;
+  private companionOrbitAngle = -0.7;
+  private companionAttackCd = 2.6;
+  private companionAttackAnim = 0;
+
   // Boss 3D rig
   private bossRoot = new THREE.Group();
   private bossCore: THREE.Mesh;
@@ -84,6 +95,7 @@ export class CombatArena {
   private bossAuraRing: THREE.Mesh;
   private bossHeads: THREE.Group[] = [];
   private bossShields: THREE.Mesh[] = [];
+  private dragonWings: THREE.Mesh[] = [];
   private bossLight: THREE.PointLight;
   private arenaRings: THREE.Mesh[] = [];
   private shards: THREE.Mesh[] = [];
@@ -156,6 +168,7 @@ export class CombatArena {
     customModelUrl?: string,
     passives?: CombatPassives,
     carryHp?: number,
+    auraHex?: number,
   ) {
     this.heroConfig = heroConfig;
     this.chapter = chapter;
@@ -174,8 +187,16 @@ export class CombatArena {
       chipBonusAtk: 0,
       chipBonusHp: 0,
       chipDamageReduce: 0,
+      critChance: 0,
+      ultDamageMult: 1,
+      dodgeWindowMult: 1,
+      styleRegenPerSec: 0,
+      ultGainMult: 1,
+      companionPowerMult: 1,
+      creditMult: 1,
     };
     this.squadAllies = HEROES.filter((h) => h.id !== heroConfig.id);
+    this.companionConfig = this.squadAllies[0] ?? heroConfig;
     this.bonusAtk = bonusAtk + this.passives.chipBonusAtk;
     this.maxHp =
       heroConfig.hp +
@@ -289,13 +310,21 @@ export class CombatArena {
       this.shards.push(shard);
     }
 
-    // Hero VRM/GLB Rig
+    // Hero VRM/GLB Rig + Custom 3D Aura
     this.hero = createCharacterRig(heroConfig.preset, false, customModelUrl);
     this.hero.root.position.copy(this.heroPos);
     this.hero.root.rotation.y = this.heroYaw;
+    if (auraHex !== undefined) this.hero.setAuraColor(auraHex);
     this.group.add(this.hero.root);
 
-    // Towering 3D Cyber-Hydra Boss
+    // Live 3D AI Companion fighting alongside the hero in the Rift!
+    this.companionRig = createCharacterRig(this.companionConfig.preset, false);
+    this.companionRig.root.position.copy(this.companionPos);
+    this.companionRig.root.rotation.y = this.companionYaw;
+    this.companionRig.setAuraColor(this.companionConfig.accentColor);
+    this.group.add(this.companionRig.root);
+
+    // Towering 3D Cyber-Hydra / Cyber-Dragon Boss
     this.bossRoot.position.copy(this.bossBasePos);
     this.group.add(this.bossRoot);
 
@@ -306,6 +335,30 @@ export class CombatArena {
       roughness: 0.18,
       metalness: 0.65,
     });
+
+    if (chapter.hasRotatingLasers) {
+      // Dramatic glowing 3D Cyber-Dragon wings for Donjon 4 / High Boss Rush!
+      const wingMat = new THREE.MeshStandardMaterial({
+        color: 0xc084fc,
+        emissive: 0x9333ea,
+        emissiveIntensity: 1.5,
+        roughness: 0.2,
+        metalness: 0.7,
+        side: THREE.DoubleSide,
+      });
+      [-1, 1].forEach((side) => {
+        for (let w = 0; w < 2; w++) {
+          const wing = new THREE.Mesh(
+            new THREE.ConeGeometry(1.15 - w * 0.2, 5.2 - w * 0.8, 4),
+            wingMat,
+          );
+          wing.position.set(side * (2.6 + w * 1.1), 3.1 - w * 0.8, -0.8);
+          wing.rotation.set(0.25, 0, side * (-0.95 - w * 0.3));
+          this.bossRoot.add(wing);
+          this.dragonWings.push(wing);
+        }
+      });
+    }
     const hydraTex = createHydraArmorTexture();
     const darkArmorMat = new THREE.MeshStandardMaterial({
       map: hydraTex.map,
@@ -746,7 +799,7 @@ export class CombatArena {
   public triggerDash() {
     if (this.outcome !== "fighting" || this.dashCooldown > 0) return;
     this.dashTimer = 0.26;
-    this.invulnTimer = 0.34;
+    this.invulnTimer = 0.34 * this.passives.dodgeWindowMult;
     this.dashCooldown = 0.65;
     const spd = Math.hypot(this.velX, this.velZ);
     if (spd > 0.5) {
@@ -788,12 +841,16 @@ export class CombatArena {
 
     if (dist <= 7.8) {
       const isFinisher = this.comboStep === 2;
+      const isCrit =
+        this.passives.critChance > 0 && Math.random() < this.passives.critChance;
       const base =
         (isFinisher ? 20 : 12) +
         Math.round((this.heroConfig.bonusDmg + this.bonusAtk) * 0.45);
       const stagMult =
         this.staggerTimer > 0 ? 1.55 * this.passives.staggerBonusMult : 1;
-      const dmg = Math.round(base * stagMult * this.getTotalDmgMult());
+      const dmg = Math.round(
+        base * stagMult * this.getTotalDmgMult() * (isCrit ? 1.5 : 1),
+      );
 
       this.bossHp = Math.max(0, this.bossHp - dmg);
       this.bossHitFlash = 0.14;
@@ -801,7 +858,10 @@ export class CombatArena {
         100,
         this.atb + (isFinisher ? 26 : 18) * this.passives.atbRateMult,
       );
-      this.rupture = Math.min(100, this.rupture + (isFinisher ? 11 : 7));
+      this.rupture = Math.min(
+        100,
+        this.rupture + (isFinisher ? 11 : 7) * this.passives.ultGainMult,
+      );
       if (this.staggerTimer <= 0) {
         this.stagger = Math.min(100, this.stagger + (isFinisher ? 12 : 7));
       }
@@ -813,16 +873,20 @@ export class CombatArena {
       }
       this.combo++;
       this.comboDecayTimer = 3.5;
-      this.addStyle(isFinisher ? 10 : 5);
-      this.shakeIntensity = isFinisher ? 0.18 : 0.08;
-      this.sound.slash(isFinisher);
-      this.spawnSlashVfx(isFinisher ? 0xffc300 : 0x00f5d4);
+      this.addStyle(isFinisher || isCrit ? 10 : 5);
+      this.shakeIntensity = isFinisher || isCrit ? 0.18 : 0.08;
+      this.sound.slash(isFinisher || isCrit);
+      this.spawnSlashVfx(isCrit ? 0xff2a6d : isFinisher ? 0xffc300 : 0x00f5d4);
 
       this.onFloatingPop?.({
         text: `-${dmg}`,
-        subtext: isFinisher ? "COMBO FINISHER !" : undefined,
-        color: isFinisher ? "#ffc300" : "#67e8f9",
-        big: isFinisher,
+        subtext: isCrit
+          ? "CRITIQUE !"
+          : isFinisher
+            ? "COMBO FINISHER !"
+            : undefined,
+        color: isCrit ? "#ff2a6d" : isFinisher ? "#ffc300" : "#67e8f9",
+        big: isFinisher || isCrit,
         x: 0.48 + (Math.random() - 0.5) * 0.1,
         y: 0.34 + (Math.random() - 0.5) * 0.06,
       });
@@ -959,7 +1023,8 @@ export class CombatArena {
 
     const dmg = Math.round(
       (105 + this.heroConfig.bonusDmg * 1.5 + this.bonusAtk * 1.5) *
-        this.getTotalDmgMult(),
+        this.getTotalDmgMult() *
+        this.passives.ultDamageMult,
     );
     this.bossHp = Math.max(0, this.bossHp - dmg);
     this.bossHitFlash = 0.6;
@@ -1027,7 +1092,56 @@ export class CombatArena {
   private spawnBossHazard() {
     if (this.outcome !== "fighting" || this.staggerTimer > 0) return;
     this.bossAttackAnim = 0.55;
-    const useRing = Math.random() < 0.38;
+    const roll = Math.random();
+    const hasLaser = Boolean(this.chapter.hasRotatingLasers);
+
+    if (hasLaser && roll < 0.38) {
+      // Sweeping 360° Cyber-Dragon Laser Beam (JUMP over or PERFECT DODGE through!)
+      const g = new THREE.Group();
+      g.position.set(this.bossBasePos.x, 0.72, this.bossBasePos.z);
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.22, 14.5, 10),
+        new THREE.MeshBasicMaterial({
+          color: 0xc084fc,
+          transparent: true,
+          opacity: 0.92,
+        }),
+      );
+      beam.rotation.z = Math.PI / 2;
+      beam.position.x = 7.25;
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 14.5, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      );
+      core.rotation.z = Math.PI / 2;
+      core.position.x = 7.25;
+      g.add(beam, core);
+      const startAngle =
+        Math.atan2(
+          this.heroPos.z - this.bossBasePos.z,
+          this.heroPos.x - this.bossBasePos.x,
+        ) - 1.15;
+      g.rotation.y = -startAngle;
+      this.group.add(g);
+      this.hazards.push({
+        kind: "laser",
+        mesh: g,
+        fillMesh: beam,
+        x: this.bossBasePos.x,
+        z: this.bossBasePos.z,
+        radius: 14.5,
+        age: 0,
+        duration: 3.1,
+        resolved: false,
+        angle: startAngle,
+        hitCd: 0,
+      });
+      this.statusText =
+        "⚡ LASER ROTATIF CYBER ! Saute par-dessus (ESPACE / ⬆️) ou Esquive (SHIFT / 💨) !";
+      return;
+    }
+
+    const useRing = roll < (hasLaser ? 0.68 : 0.38);
 
     if (useRing) {
       // Expanding arena-wide crimson shockwave ring!
@@ -1441,7 +1555,92 @@ export class CombatArena {
       airborne,
     );
 
-    // Update Telegraphed 3D Ground Hazards
+    // Bastion Branch Talent: Style Rank A/S/SSS Passive HP Regen
+    if (
+      this.outcome === "fighting" &&
+      this.passives.styleRegenPerSec > 0 &&
+      this.stylePoints >= 54 &&
+      this.hp < this.maxHp
+    ) {
+      this.hp = Math.min(
+        this.maxHp,
+        this.hp + this.passives.styleRegenPerSec * dt,
+      );
+    }
+
+    // Live 3D AI Companion (orbits Boss, attacks periodically, heals or staggers!)
+    if (this.outcome === "fighting") {
+      this.companionOrbitAngle += dt * 0.58;
+      const targetCompX =
+        this.bossBasePos.x + Math.cos(this.companionOrbitAngle) * 6.4;
+      const targetCompZ =
+        this.bossBasePos.z + Math.sin(this.companionOrbitAngle) * 6.4;
+      const prevX = this.companionPos.x;
+      const prevZ = this.companionPos.z;
+      this.companionPos.x += (targetCompX - this.companionPos.x) * Math.min(1, dt * 3.2);
+      this.companionPos.z += (targetCompZ - this.companionPos.z) * Math.min(1, dt * 3.2);
+      const compSpd = Math.hypot(
+        this.companionPos.x - prevX,
+        this.companionPos.z - prevZ,
+      ) / Math.max(0.001, dt);
+      this.companionYaw = Math.atan2(
+        this.bossBasePos.x - this.companionPos.x,
+        this.bossBasePos.z - this.companionPos.z,
+      );
+
+      this.companionAttackCd -= dt * this.passives.companionPowerMult;
+      if (this.companionAttackCd <= 0) {
+        this.companionAttackCd = 3.2;
+        this.companionAttackAnim = 0.42;
+        const compDmg = Math.round(
+          (11 + this.bonusAtk * 0.22) * this.passives.companionPowerMult,
+        );
+        this.bossHp = Math.max(0, this.bossHp - compDmg);
+        this.bossHitFlash = Math.max(this.bossHitFlash, 0.1);
+        if (this.staggerTimer <= 0) {
+          this.stagger = Math.min(
+            100,
+            this.stagger +
+              (this.companionConfig.preset === "soren" ? 10 : 5),
+          );
+        }
+        if (
+          this.companionConfig.preset === "mina" &&
+          this.hp < this.maxHp * 0.85
+        ) {
+          const hAmt = Math.round(7 * this.passives.companionPowerMult);
+          this.hp = Math.min(this.maxHp, this.hp + hAmt);
+        }
+        this.spawnArrowVolley(this.companionConfig.accentColor);
+        this.onFloatingPop?.({
+          text: `-${compDmg}`,
+          subtext: `${this.companionConfig.name.toUpperCase()} IA`,
+          color: this.companionConfig.accentHex,
+          x: 0.62,
+          y: 0.36,
+        });
+        this.checkBossStaggerAndVictory();
+      }
+      if (this.companionAttackAnim > 0) {
+        this.companionAttackAnim = Math.max(0, this.companionAttackAnim - dt);
+      }
+      this.companionRig.root.position.copy(this.companionPos);
+      this.companionRig.root.rotation.y = this.companionYaw;
+      this.companionRig.updateAnim(
+        dt,
+        time + 0.9,
+        compSpd,
+        this.companionAttackAnim > 0 ? 1 - this.companionAttackAnim / 0.42 : 0,
+        false,
+        false,
+        1,
+        false,
+      );
+    } else {
+      this.companionRig.updateAnim(dt, time + 0.9, 0);
+    }
+
+    // Update Telegraphed 3D Ground Hazards (Circles, Shockwave Rings & Dragon Rotating Lasers)
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
       h.age += dt;
@@ -1459,6 +1658,45 @@ export class CombatArena {
           this.group.remove(h.mesh);
           this.hazards.splice(i, 1);
         }
+      } else if (h.kind === "laser") {
+        h.angle = (h.angle ?? 0) + dt * 1.65;
+        h.mesh.rotation.y = -h.angle;
+        if (h.hitCd && h.hitCd > 0) h.hitCd -= dt;
+        const dx = this.heroPos.x - h.x;
+        const dz = this.heroPos.z - h.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 2.2 && dist < h.radius && (!h.hitCd || h.hitCd <= 0)) {
+          const heroAng = Math.atan2(dz, dx);
+          let aDiff = heroAng - (h.angle ?? 0);
+          while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+          while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+          if (Math.abs(aDiff) < 0.12) {
+            h.hitCd = 0.7;
+            if (this.heroPos.y > 0.65) {
+              this.atb = Math.min(100, this.atb + 24 * this.passives.atbRateMult);
+              this.addStyle(18);
+              this.sound.weakChime();
+              this.onFloatingPop?.({
+                text: "SAUT !",
+                subtext: "LASER ÉVITÉ +24 ATB",
+                color: "#c084fc",
+                big: true,
+                x: 0.36,
+                y: 0.4,
+              });
+            } else {
+              this.applyBossHitToPlayer(
+                20 + this.chapter.id * 4,
+                this.heroPos.x,
+                this.heroPos.z,
+              );
+            }
+          }
+        }
+        if (t >= 1) {
+          this.group.remove(h.mesh);
+          this.hazards.splice(i, 1);
+        }
       } else {
         // Expanding shockwave ring — can JUMP cleanly over it!
         h.radius += dt * 7.6;
@@ -1468,7 +1706,10 @@ export class CombatArena {
           h.resolved = true;
           if (this.heroPos.y > 0.62) {
             this.atb = Math.min(100, this.atb + 28 * this.passives.atbRateMult);
-            this.rupture = Math.min(100, this.rupture + 18);
+            this.rupture = Math.min(
+              100,
+              this.rupture + 18 * this.passives.ultGainMult,
+            );
             this.assistCharge = Math.min(100, this.assistCharge + 14);
             this.addStyle(20);
             this.sound.weakChime();
@@ -1495,6 +1736,12 @@ export class CombatArena {
         }
       }
     }
+
+    // Flap Cyber Dragon wings when present!
+    this.dragonWings.forEach((w, idx) => {
+      const side = idx < 2 ? -1 : 1;
+      w.rotation.y = side * (0.28 + Math.sin(time * 3.8 + idx) * 0.24);
+    });
 
     // Boss 3D Animation & Posture
     const targetElev =
