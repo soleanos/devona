@@ -189,7 +189,7 @@ export class CampusWorld {
     plaza: new THREE.Vector3(0, 0, 8.5),
     school: new THREE.Vector3(0, 0, 4.2),
     hideout: new THREE.Vector3(0, 0, 6.2),
-    rooftop: new THREE.Vector3(0, 0, 9.2),
+    rooftop: new THREE.Vector3(0, 0, 5.5),
   };
 
   private sunDir: THREE.DirectionalLight;
