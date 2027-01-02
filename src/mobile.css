@@ -1,0 +1,163 @@
+#title-options, #hero-cover, #hero-focus { display: none }
+
+@media (max-width: 700px), (orientation: landscape) and (max-height: 540px) {
+  :root { --target-size: 44px }
+  #brand-chip, .title-sub, .title-kicker, .hero-opt .hero-role, .hero-opt p { display: none }
+  body[data-mode="title"] #title-options { display: inline-flex }
+  .top-actions { gap: 5px }
+  .hud-icon-btn, .hud-nav-btn {
+    width: 44px; height: 44px; padding: 0;
+    border-radius: 15px; background: #07142dec; border: 1px solid #ffffff47;
+  }
+  .hud-nav-btn .nav-lbl { display: none }
+  #title-screen {
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    background: #070d20; align-items: stretch; isolation: isolate;
+  }
+  .title-panel {
+    max-width: 490px; margin: auto auto 0; min-height: 100%; gap: 12px;
+    display: flex; justify-content: space-between;
+  }
+  #hero-cover {
+    display: block; position: absolute; inset: 0 0 28%; z-index: -1;
+    background: #081022 center 30% / cover no-repeat;
+  }
+  #hero-cover::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg,#040c24a8, transparent 26%, transparent 46%, #070d20 99%);
+  }
+  #title-screen.custom-preview { background: linear-gradient(transparent 35%,#070d20 70%) }
+  .custom-preview #hero-cover { display: none }
+  .title-logo {
+    margin: 4px 0 0 4px; font-size: clamp(29px, 9.5vw, 46px); letter-spacing: .025em;
+    transform: skew(-10deg); width: fit-content; text-shadow: 2px 3px #ff255b, 0 3px 14px #000b;
+  }
+  .title-bottom-dock { gap: clamp(9px, 1.8dvh, 18px); padding: 0 4px 4px }
+  #hero-focus {
+    display: block; color: white; font-weight: 700; font-size: 15px;
+    text-shadow: 0 2px 5px #03071d; line-height: 1.45; padding-left: 4px;
+  }
+  #hero-focus > div:first-child { display: flex; align-items: center; gap: 13px }
+  #focus-name {
+    font: 700 clamp(38px, 6.5dvh, 64px)/1.1 var(--display);
+    text-transform: uppercase; transform: skew(-8deg);
+  }
+  #focus-role {
+    color: var(--hero); border-left: 2px solid currentColor; padding-left: 10px;
+    font-size: 14px; background: #070d2099; border-radius: 0 8px 8px 0; padding-right: 7px;
+  }
+  .hero-opt {
+    position: relative; padding: 0; border-radius: 16px; overflow: hidden;
+    border: 2px solid #44506a; backdrop-filter: none; background: #0c1932;
+  }
+  .hero-opt img {
+    height: clamp(64px, 10.8dvh, 110px); border: none; border-radius: 0;
+    object-position: center 26%; margin: 0;
+  }
+  .hero-opt:not(.selected) img { opacity: .73 }
+  .hero-opt h3 {
+    position: absolute; inset: auto 0 0; padding: 18px 8px 5px;
+    background: linear-gradient(transparent,#03091afc); text-transform: uppercase; font-size: 16px;
+  }
+  .hero-opt.selected { border-color: var(--hero); box-shadow: 0 0 15px color-mix(in srgb,var(--hero) 30%,transparent) }
+  .hero-opt.selected::after {
+    content: "✓"; position: absolute; right: 4px; top: 4px; border-radius: 50%;
+    background: var(--hero); color: #071329; width: 21px; text-align: center; font: bold 15px/21px system-ui;
+  }
+  .title-cta-row { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px }
+  .title-cta-row button {
+    border-radius: 15px; padding: 6px; min-height: 46px; font-size: 15px;
+    background: #13213e; border: 1px solid #354969; box-shadow: none; letter-spacing: .035em;
+  }
+  .title-cta-row .cta-primary {
+    grid-column: 1/-1; min-height: clamp(52px,7.6dvh,68px);
+    background: linear-gradient(115deg,#abffef,#2df2d2 55%,#25ccec);
+    color: #051532; font-size: 21px; border: 1px solid #a9fff4;
+    box-shadow: inset 0 -4px #006a8838, 0 5px 20px #00d9d624;
+  }
+  .title-cta-row button:active, .hero-opt:active { transform: scale(.96) }
+  #game-options {
+    background: #0b152d; color: white; width: min(390px,90dvw);
+    border: 1px solid #455477; border-radius: 24px; padding: 18px; max-height: 90dvh;
+  }
+  #game-options::backdrop { background: #03071abc }
+  #game-options .model-import-row { display: grid; grid-template-columns: 100%; gap: 10px; margin: 0 }
+  #game-options label.import-vrm-btn { display: flex; align-items: center; justify-content: space-between; border: 1px solid #405477; background: #162546; color: white; border-radius: 12px }
+  #game-options :is(label,button,select), .modal-close-btn { min-height: 44px; font-size: 15px }
+  #game-options .import-hint { overflow-wrap: anywhere; max-width: 100%; white-space: normal }
+  .modal-close-btn { min-width: 44px }
+  .map-card, .lesson-card, .result-card { padding: 12px; overscroll-behavior: contain }
+  :is(.map-card,.carnet-card) > .map-header {
+    position: sticky; top: -12px; z-index: 4; background: #0b1429;
+    margin: -12px -12px 10px; padding: 8px 12px;
+  }
+  .map-header h2 { font-size: 18px }
+  .carnet-tabs {
+    display: flex; overflow-x: auto; overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y; gap: 6px; padding-bottom: 5px;
+  }
+  .carnet-tab { flex: none; min-height: 44px; padding-inline: 14px; font-size: 14px }
+  .calendar-card {
+    width: min(312px, calc(100dvw - var(--safe-left) - var(--safe-right) - 148px));
+    min-width: 0; padding: 7px 8px; border-left: 3px solid var(--cyan);
+  }
+  .cal-top { gap: 4px }
+  .cal-date { font-size: 15px }
+  .cal-zone-row { flex-wrap: wrap }
+  .cal-objective { display: block; font-size: 12px; line-height: 1.3 }
+  .campus-radar-btn { width: 68px; height: 68px }
+  .campus-primary-orb, .primary-strike-orb { outline: 2px solid #ffffff96; outline-offset: 3px }
+  #joystick-base { border: 2px solid #aafff3ad; box-shadow: inset 0 0 0 7px #06112460, 0 3px 12px #0004 }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  body[data-mode="campus"] #btn-help { display: none }
+  .cal-stats { display: none }
+  .combat-util-strip { flex-direction: row }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #hero-cover { inset: 0 41% 0 0 }
+  #hero-cover::after { background: linear-gradient(90deg,transparent 30%,#070d20 94%),linear-gradient(transparent 50%, #070d20) }
+  .title-panel { display: grid; grid-template-columns: 1fr 1.2fr; max-width: 100%; align-items: end }
+  .title-header-block { align-self: start }
+  .title-bottom-dock { padding: 48px 0 0; gap: 9px }
+  #hero-focus { position: absolute; left: var(--safe-left); bottom: var(--safe-bottom); width: 41%; font-size: 14px }
+  #focus-name { font-size: 33px }
+  #focus-role { font-size: 12px }
+  .hero-opt img { height: clamp(62px,23dvh,115px) }
+  .title-cta-row button { font-size: 14px }
+  .title-cta-row .cta-primary { font-size: 18px }
+  .calendar-card { width: min(290px,44vw) }
+  .cal-objective { display: none }
+}
+
+/* Size the battle rows from their content, including translated boss messages. */
+.battle-info { display: contents }
+@media (max-width: 700px), (orientation: landscape) and (max-height: 540px) {
+  .battle-info {
+    display: grid; position: fixed; top: var(--safe-top); left: var(--safe-left);
+    right: var(--safe-right); grid-template-columns: minmax(0,1fr); gap: 5px;
+    pointer-events: none; z-index: 31;
+  }
+  .battle-info > * { position: static; transform: none; width: auto; min-width: 0; max-width: none }
+  .battle-info .combat-hero-card { margin-right: 100px; padding: 4px 8px }
+  .battle-info .boss-hud { padding: 5px 9px }
+  .battle-info .combat-ticker { font-size: 12px; line-height: 1.25; align-self: center }
+  .battle-info .combat-util-strip { flex-direction: row; gap: 6px }
+  .battle-info .util-pill { min-width: 46px; min-height: 44px }
+  .battle-info .allout-cta { justify-self: center; animation: none; pointer-events: auto; min-height: 44px }
+  .battle-info:has(.allout-cta:not(.hidden)) .combat-ticker { display: none }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .battle-info { grid-template-columns: clamp(185px,30vw,250px) minmax(0,1fr); gap: 6px }
+  .battle-info .combat-hero-card { margin: 0 }
+  .battle-info .boss-hud { margin-right: 100px }
+  .battle-info .combat-util-strip { grid-area: 2 / 1; gap: 3px }
+  .battle-info .util-pill { min-width: 44px; padding-inline: 3px }
+  .battle-info .combat-ticker, .battle-info .allout-cta { grid-area: 2 / 2; justify-self: start; max-width: calc(100% - 96px) }
+  .boss-header h2 { font-size: 14px }
+  .boss-tag { display: none }
+}
+@media (max-width: 350px) {
+  #joystick-base { width: 90px; height: 90px; left: var(--safe-left) }
+  .combat-radial-wheel { transform: scale(.88) }
+}

@@ -9,6 +9,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import "./style.css";
+import { setupMobileTitle, showHero, coveredTitle } from "./mobile";
 import {
   CHAPTERS,
   HEROES,
@@ -451,6 +452,7 @@ class DevonaGame {
     };
     this.scene.add(this.campus.group);
 
+    setupMobileTitle();
     this.buildHeroSelector();
     this.refreshTitleSaveUi();
     this.bindEvents();
@@ -723,8 +725,8 @@ class DevonaGame {
     const resetBtn = document.getElementById("btn-reset-save");
     if (startBtn) {
       startBtn.textContent = this.hasSavedRun
-        ? `▶ CONTINUER · ${this.dayNumber} AVR`
-        : "▶ JOUER L'AVENTURE";
+        ? `▶︎ CONTINUER · ${this.dayNumber} AVR`
+        : "▶︎ JOUER L'AVENTURE";
     }
     if (resetBtn) {
       resetBtn.classList.toggle("hidden", !this.hasSavedRun);
@@ -903,6 +905,7 @@ class DevonaGame {
       if (this.customModelUrl) URL.revokeObjectURL(this.customModelUrl);
       this.customModelUrl = URL.createObjectURL(file);
       this.campus.setHero(HEROES[this.heroIndex], this.customModelUrl);
+      this.elTitle.classList.add("custom-preview");
       status.textContent = `✅ ${file.name}`;
       this.sound.terminalSync();
     };
@@ -923,8 +926,17 @@ class DevonaGame {
   private buildHeroSelector() {
     const container = document.getElementById("hero-selector")!;
     container.innerHTML = "";
+    const select = () => {
+      this.elTitle.classList.remove("custom-preview");
+      showHero(HEROES[this.heroIndex]);
+      container.querySelectorAll(".hero-opt").forEach((el, i) => {
+        el.classList.toggle("selected", i === this.heroIndex);
+        el.setAttribute("aria-checked", String(i === this.heroIndex));
+      });
+    };
     HEROES.forEach((h, idx) => {
       const btn = document.createElement("button");
+      btn.setAttribute("role", "radio");
       btn.type = "button";
       btn.className = `hero-opt${idx === this.heroIndex ? " selected" : ""}`;
       btn.innerHTML = `
@@ -937,16 +949,16 @@ class DevonaGame {
         this.sound.unlock();
         this.sound.uiClick();
         this.heroIndex = idx;
+        if (this.customModelUrl) URL.revokeObjectURL(this.customModelUrl);
         this.customModelUrl = undefined;
         document.getElementById("custom-model-status")!.textContent =
           `Avatar VRoid : ${h.name}.vrm`;
         this.campus.setHero(HEROES[idx]);
-        container
-          .querySelectorAll(".hero-opt")
-          .forEach((el, i) => el.classList.toggle("selected", i === idx));
+        select();
       });
       container.appendChild(btn);
     });
+    select();
   }
 
   private bindTouchJoystick() {
@@ -4008,7 +4020,7 @@ class DevonaGame {
     requestAnimationFrame(this.animate);
     const rawDt = this.clock.getDelta();
     // Suspend simulation/render in background, avoiding a catch-up spike on return.
-    if (document.hidden) return;
+    if (document.hidden || (this.mode === "title" && !this.customModelUrl && coveredTitle.matches)) return;
     this.adjustQuality(rawDt);
     const dt = Math.min(rawDt, 0.05);
     this.elapsed += dt;

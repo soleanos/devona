@@ -42,6 +42,11 @@
     <header id="top-bar">
       <div class="brand-chip" id="brand-chip">DEVONA <span>3D</span></div>
       <div class="top-actions">
+        <button id="title-options" type="button" class="hud-icon-btn" aria-label="Réglages" aria-haspopup="dialog">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+          </svg>
+        </button>
         <button
           id="btn-map"
           class="hud-nav-btn accent-nav hidden"
@@ -91,9 +96,17 @@
       </div>
     </header>
 
+    <dialog id="game-options" aria-labelledby="options-heading">
+      <form method="dialog" class="map-header">
+        <h2 id="options-heading">Réglages</h2>
+        <button class="modal-close-btn" aria-label="Fermer">✕</button>
+      </form>
+    </dialog>
+
     <!-- TITLE SCREEN OVER LIVE 3D CHARACTER SHOWCASE -->
     <section id="title-screen" class="overlay-screen">
       <div class="title-panel">
+        <div id="hero-cover" aria-hidden="true"></div>
         <div class="title-header-block">
           <div class="title-kicker">ACTION-JRPG 3D · ACADÉMIE DEV</div>
           <h1 class="title-logo">DEVONA</h1>
@@ -103,6 +116,10 @@
         </div>
 
         <div class="title-bottom-dock">
+          <div id="hero-focus" aria-live="polite" aria-atomic="true">
+            <div><strong id="focus-name"></strong><span id="focus-role"></span></div>
+            <div id="focus-perk"></div>
+          </div>
           <div class="hero-selector" id="hero-selector" role="radiogroup" aria-label="Choix du héros"></div>
 
           <div class="title-cta-row">
@@ -766,6 +783,7 @@
 
     <!-- ACTION-JRPG 3D COMBAT HUD (RADIAL CONSOLE/MOBILE ERGONOMICS) -->
     <section id="combat-hud" class="hidden">
+      <div class="battle-info">
       <!-- Always-Visible Hero Vitality Strip (Top-Left on Mobile & Desktop!) -->
       <div class="hero-card combat-hero-card">
         <img id="hud-hero-portrait" src="assets/art/p0.webp" alt="" />
@@ -871,6 +889,7 @@
         </button>
       </div>
 
+      </div>
       <div class="pc-controls-hint">
         <span><b>ZQSD</b> Bouger</span>
         <span><b>CLIC</b> Frapper</span>
