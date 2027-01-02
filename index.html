@@ -123,6 +123,7 @@
           <div class="hero-selector" id="hero-selector" role="radiogroup" aria-label="Choix du héros"></div>
 
           <div class="title-cta-row">
+            <button id="btn-story" type="button">Histoire · La Treizième Marée</button>
             <button id="btn-start-campus" class="cta-primary" type="button">
               ▶ JOUER L'AVENTURE
             </button>
@@ -159,6 +160,22 @@
             </button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <dialog id="tide-dialog" aria-labelledby="tide-title">
+      <small id="tide-tag"></small>
+      <h2 id="tide-title"></h2>
+      <p id="tide-copy"></p>
+      <div id="tide-choices"></div>
+    </dialog>
+    <section id="tide-hud" class="hidden">
+      <div class="tide-top"><strong id="tide-name"></strong><small id="tide-status"></small></div>
+      <button id="tide-pause" aria-label="Pause">Ⅱ</button>
+      <div id="tide-cue"></div>
+      <div class="tide-actions">
+        <button data-tide="jump">Saut</button><button id="tide-dash" data-tide="dash">Dash</button>
+        <button id="tide-parry" data-tide="parry">Parer</button><button data-tide="hit">Frapper</button>
       </div>
     </section>
 

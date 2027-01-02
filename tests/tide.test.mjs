@@ -1,0 +1,29 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  chapters,
+  readPath,
+  resolveImpact,
+  parryTime,
+} from "../src/game/tide.ts";
+test("Une garde tardive riposte, une garde expirée laisse passer le coup", () => {
+  assert.equal(resolveImpact(2, 0, 0, parryTime - 0.29), "counter");
+  assert.equal(resolveImpact(2, 0, 0, 0), "hit");
+});
+test("Un coup esquivé ne donne pas de contre gratuit", () => {
+  for (const args of [
+    [3.2, 0, 0],
+    [1, 1.2, 0],
+    [1, 0, 0.1],
+  ])
+    assert.equal(resolveImpact(...args, parryTime), "miss");
+});
+test("Les huit combinaisons de choix sont rechargeables et les données corrompues sont ignorées", () => {
+  for (let i = 0; i < 8; i++) {
+    const path = chapters.map((_, j) => (i >> j) & 1);
+    assert.deepEqual(readPath(JSON.stringify(path)), path);
+    path.forEach((v, j) => assert.ok(chapters[j].echo[v]));
+  }
+  for (const v of ["[", "null", "[1,2]", "[0,0,1,1]", "false"])
+    assert.deepEqual(readPath(v), []);
+});

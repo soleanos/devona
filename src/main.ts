@@ -1,3 +1,4 @@
+import { Story } from "./game/story";
 import { INCIDENTS, IncidentDesk } from "./game/incidents";
 import { executeSandbox } from "./game/sandbox-runner";
 import { high, eco } from "./world/realism";
@@ -111,6 +112,7 @@ class DevonaGame {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private sound = new SoundEngine();
+  private story: Story;
 
   private mode: GameMode = "title";
   private heroIndex = 0;
@@ -452,6 +454,12 @@ class DevonaGame {
     };
     this.scene.add(this.campus.group);
 
+    this.story = new Story(this.sound, () => {
+      this.keys.clear();
+      this.joyMoveX = this.joyMoveZ = 0;
+      this.joySprint = false;
+    });
+    document.getElementById("btn-story")!.onclick = () => this.story.start(this.campus.player);
     setupMobileTitle();
     this.buildHeroSelector();
     this.refreshTitleSaveUi();
@@ -725,15 +733,24 @@ class DevonaGame {
     const resetBtn = document.getElementById("btn-reset-save");
     if (startBtn) {
       startBtn.textContent = this.hasSavedRun
-        ? `▶︎ CONTINUER · ${this.dayNumber} AVR`
-        : "▶︎ JOUER L'AVENTURE";
+        ? `▶︎ CAMPUS · ${this.dayNumber} AVR`
+        : "▶︎ EXPLORER LE CAMPUS";
     }
     if (resetBtn) {
       resetBtn.classList.toggle("hidden", !this.hasSavedRun);
     }
   }
 
+  private notices: [string, string, string][] = [];
   private showToast(icon: string, title: string, subtitle: string) {
+    if (this.elToastRegion.childElementCount) {
+      this.notices.push([icon, title, subtitle]);
+      return;
+    }
+    this.displayNotice(icon, title, subtitle);
+  }
+
+  private displayNotice(icon: string, title: string, subtitle: string): void {
     const docAny = document as unknown as { ariaNotify?: (msg: string) => void };
     docAny.ariaNotify?.(`${title} — ${subtitle}`);
 
@@ -748,7 +765,10 @@ class DevonaGame {
       <button type="button" class="trophy-toast-close" aria-label="Fermer la notification">✕</button>
     `;
     const dismiss = () => {
+      if (!toast.isConnected) return;
       toast.remove();
+      const next = this.notices.shift();
+      if (next) return this.displayNotice(...next);
       if (this.elToastRegion.childElementCount === 0) {
         try {
           (this.elToastRegion as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
@@ -773,7 +793,7 @@ class DevonaGame {
         } else {
           dismiss();
         }
-      }, 5500);
+      }, 2900);
     };
     scheduleAutoDismiss();
   }
@@ -976,7 +996,7 @@ class DevonaGame {
       this.elJoyKnob.style.transform = `translate(${kx}px, ${ky}px)`;
       this.joyMoveX = kx / maxRadius;
       this.joyMoveZ = ky / maxRadius;
-      this.joySprint = clamped > maxRadius * 0.72;
+      this.joySprint = clamped > maxRadius * (this.joySprint ? 0.73 : 0.87);
       this.elJoyKnob.classList.toggle("sprinting", this.joySprint);
     };
 
@@ -995,7 +1015,7 @@ class DevonaGame {
 
     this.elJoyZone.addEventListener("pointerdown", (e) => {
       if (
-        (this.mode !== "campus" && this.mode !== "combat") ||
+        (!this.story.active && this.mode !== "campus" && this.mode !== "combat") ||
         this.joyPointerId !== null ||
         this.anyModalOpen
       )
@@ -1038,6 +1058,10 @@ class DevonaGame {
     this.elJoyZone.addEventListener("pointerup", (e) => {
       if (e.pointerId === this.joyPointerId) resetStick();
     });
+    window.addEventListener("blur", () => { resetStick(); this.keys.clear(); });
+    this.elJoyZone.addEventListener("lostpointercapture", (e) => {
+      if (e.pointerId === this.joyPointerId) resetStick();
+    });
     this.elJoyZone.addEventListener("pointercancel", (e) => {
       if (e.pointerId === this.joyPointerId) resetStick();
     });
@@ -1056,6 +1080,10 @@ class DevonaGame {
     window.addEventListener("keydown", (e) => {
       const code = e.code;
       this.keys.add(code);
+      if (this.story.active) {
+        this.story.key(code, e.repeat);
+        return;
+      }
 
       if (this.mode === "campus") {
         if (code === "Escape") {
@@ -3750,8 +3778,12 @@ class DevonaGame {
   private spawnFloatingPop(pop: FloatingPop) {
     const el = document.createElement("div");
     el.className = `dmg-pop${pop.big ? " big" : ""}`;
-    el.style.left = `${pop.x * 100}%`;
-    el.style.top = `${pop.y * 100}%`;
+    const compact = coveredTitle.matches;
+    const lane = pop.x < .45 ? "left" : pop.x > .55 ? "right" : "center";
+    el.dataset.lane = lane;
+    if (compact) this.elFloating.querySelector(`[data-lane="${lane}"]`)?.remove();
+    el.style.left = `${compact ? (pop.big ? 50 : Math.max(27, Math.min(73, pop.x * 100))) : pop.x * 100}%`;
+    el.style.top = `${compact ? (lane === "center" ? 57 : 47) : pop.y * 100}%`;
     el.style.color = pop.color;
     el.innerHTML = `
       ${pop.subtext ? `<div class="dmg-sub">${pop.subtext}</div>` : ""}
@@ -4020,7 +4052,17 @@ class DevonaGame {
     requestAnimationFrame(this.animate);
     const rawDt = this.clock.getDelta();
     // Suspend simulation/render in background, avoiding a catch-up spike on return.
-    if (document.hidden || (this.mode === "title" && !this.customModelUrl && coveredTitle.matches)) return;
+    if (document.hidden) return;
+    if (this.story.active) {
+      this.adjustQuality(rawDt);
+      const axis = (...keys: string[]) => Number(keys.some(key => this.keys.has(key)));
+      this.story.frame(Math.min(.05,rawDt),
+        this.joyMoveX + axis("KeyD","ArrowRight") - axis("KeyA","ArrowLeft"),
+        this.joyMoveZ + axis("KeyS","ArrowDown") - axis("KeyW","ArrowUp"));
+      this.story.render(this.renderer);
+      return;
+    }
+    if (this.mode === "title" && !this.customModelUrl && coveredTitle.matches) return;
     this.adjustQuality(rawDt);
     const dt = Math.min(rawDt, 0.05);
     this.elapsed += dt;

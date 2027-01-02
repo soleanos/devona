@@ -297,6 +297,8 @@ export function createCharacterRig(
   // Smooth continuous locomotion state (ZERO snapping!)
   let animPhase = 0;
   let smoothSpeed = 0;
+  let flight = 0;
+  let landing = 0;
   let blinkTimer = 1.8 + Math.random() * 2.5;
   let blinkPhase = 0;
 
@@ -400,7 +402,7 @@ export function createCharacterRig(
       loadingBeacon.rotation.x = time * 1.3;
     }
 
-    smoothSpeed += (speed - smoothSpeed) * Math.min(1, dt * 11);
+    smoothSpeed += (speed - smoothSpeed) * -Math.expm1(-dt * 12);
 
     if (activeMixer) {
       activeMixer.update(dt);
@@ -439,23 +441,27 @@ export function createCharacterRig(
     const rFoot = bone(VRMHumanBoneName.RightFoot);
 
     // Continuous gait phase integration (zero snapping!)
+    if (!airborne && flight > 0.12) landing = 0.18;
+    flight = airborne ? flight + dt : 0;
+    landing = Math.max(0, landing - dt);
+    const tuck = Math.sin(Math.PI * Math.min(1, flight / 0.78));
     const moveBlend = airborne ? 0 : Math.min(1, smoothSpeed / 3.0);
     const sprintBlend = Math.max(0, Math.min(1, (smoothSpeed - 5.5) / 5.5));
-    const phaseRate = 4.8 + smoothSpeed * 0.62;
+    const phaseRate = 5.2 + Math.min(11, smoothSpeed) * 0.84;
     animPhase += dt * phaseRate * moveBlend;
 
     const s = Math.sin(animPhase);
     const c = Math.cos(animPhase);
     // Natural, grounded anime stride amplitude (never kicking high!)
     const strideAmp = (0.34 + sprintBlend * 0.28) * moveBlend;
-    const boneAlpha = Math.min(1, dt * (attackPhase > 0 || dashing || airborne ? 16 : 12));
+    const boneAlpha = -Math.expm1(-dt * (attackPhase > 0 || dashing ? 22 : 14));
 
     const targetBob =
       airborne || dashing
         ? 0
         : Math.abs(c) * (0.025 + sprintBlend * 0.025) * moveBlend;
     modelHolder.position.y +=
-      (targetBob - modelHolder.position.y) * Math.min(1, dt * 14);
+      (targetBob - 0.105 * Math.sin(landing / 0.18 * Math.PI) - modelHolder.position.y) * -Math.expm1(-dt * 21);
 
     // Subtle hip counter-twist
     lerpBoneRot(
@@ -471,10 +477,10 @@ export function createCharacterRig(
     // Thigh FORWARD = +X, Thigh BACKWARD = -X, Knee BEND BACKWARD = -X!
     if (airborne) {
       // Dynamic anime mid-air jump tuck pose!
-      lerpBoneRot(lUpperLeg, 0.58, 0, 0.04, boneAlpha);
-      lerpBoneRot(lLowerLeg, -0.95, 0, 0, boneAlpha);
+      lerpBoneRot(lUpperLeg, 0.25 + 0.52 * tuck, 0, 0.04, boneAlpha);
+      lerpBoneRot(lLowerLeg, -0.38 - 0.68 * tuck, 0, 0, boneAlpha);
       lerpBoneRot(lFoot, -0.25, 0, 0, boneAlpha);
-      lerpBoneRot(rUpperLeg, 0.18, 0, -0.04, boneAlpha);
+      lerpBoneRot(rUpperLeg, -0.16 + 0.36 * tuck, 0, -0.04, boneAlpha);
       lerpBoneRot(rLowerLeg, -0.45, 0, 0, boneAlpha);
       lerpBoneRot(rFoot, -0.2, 0, 0, boneAlpha);
     } else if (dashing) {

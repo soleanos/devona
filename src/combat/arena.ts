@@ -1,3 +1,4 @@
+import { parryTime } from "../game/tide";
 import * as THREE from "three";
 import { BossChapter, HEROES, HeroConfig, SIMPLE_MOVES } from "../game/data";
 import { CombatPassives, ConsumableId, WeaponShape } from "../game/systems";
@@ -112,6 +113,8 @@ export class CombatArena {
   private bossCharge = 0;
   private guarding = false;
   private guardTimer = 0;
+  private counterWindow = 0;
+  private counterPending = false;
   private staggerTimer = 0;
   private allOutUsedThisStagger = false;
   private allOutCount = 0;
@@ -832,7 +835,7 @@ export class CombatArena {
    * Real-Time 3D Jump to leap cleanly over expanding red shockwave rings!
    */
   public triggerJump() {
-    if (this.outcome !== "fighting" || this.heroPos.y > 0.06) return;
+    if (this.outcome !== "fighting" || this.heroPos.y > 0.06 || this.velY > 0) return;
     this.velY = 10.8;
     this.sound.uiClick();
     this.spawnRingAt(this.heroPos.x, this.heroPos.z, 0x38bdf8);
@@ -969,8 +972,9 @@ export class CombatArena {
     if (this.outcome !== "fighting" || this.guardTimer > 0) return;
     this.guarding = true;
     this.guardTimer = 1.4;
+    this.counterWindow = parryTime;
     this.sound.uiClick();
-    this.statusText = "🛡️ PARADE ACTIVE ! Bloque les zones rouges (-75% dégâts + Ultime)";
+    this.statusText = "Garde · Au dernier instant, tu ripostes !";
   }
 
   /**
@@ -981,6 +985,7 @@ export class CombatArena {
     this.atb = Math.max(0, this.atb - this.passives.atbCost);
     this.guarding = false;
     this.guardTimer = 0;
+    this.counterWindow = 0;
     this.hero.setWeaponMode(moveIndex);
     this.attackAnimDur = 0.65;
     this.attackAnimTimer = 0.65;
@@ -1350,6 +1355,21 @@ export class CombatArena {
   }
 
   private applyBossHitToPlayer(baseDmg: number, originX: number, originZ: number) {
+    if (this.counterPending) return;
+    if (this.guarding && this.counterWindow > 0 && this.invulnTimer <= 0) {
+      this.counterWindow = 0;
+      this.counterPending = true;
+      this.slowMoTimer = 0.22;
+      this.sound.weakChime();
+      this.addStyle(28);
+      this.rupture = Math.min(100, this.rupture + 25);
+      const damage = Math.round(baseDmg * 1.5);
+      this.bossHp = Math.max(0, this.bossHp - damage);
+      this.stagger = Math.min(100, this.stagger + 28);
+      this.statusText = "Contre parfait ! Riposte et +28 choc";
+      this.onFloatingPop?.({text: "-" + damage, subtext: "CONTRE PARFAIT", color:"#ffe084", big:true, x:.5,y:.48});
+      return;
+    }
     if (this.invulnTimer > 0) {
       // PERFECT DODGE REWARD!
       this.invulnTimer = 0.5;
@@ -1551,7 +1571,8 @@ export class CombatArena {
     });
 
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
-    if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
+    const dashTime = this.dashTimer;
+    this.dashTimer = Math.max(0, dashTime - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.lightAttackCd > 0) this.lightAttackCd = Math.max(0, this.lightAttackCd - dt);
     if (this.comboDecayTimer > 0) {
@@ -1573,6 +1594,7 @@ export class CombatArena {
         this.stylePoints = Math.max(0, this.stylePoints - dt * 5.5);
       }
 
+      this.counterWindow = Math.max(0, this.counterWindow - dt);
       if (this.guardTimer > 0) {
         this.guardTimer -= dt;
         if (this.guardTimer <= 0) this.guarding = false;
@@ -1599,20 +1621,23 @@ export class CombatArena {
     const mag = Math.hypot(input.moveX, input.moveZ);
     let desiredVx = 0;
     let desiredVz = 0;
-    if (this.dashTimer > 0) {
-      desiredVx = this.dashDirX * 19.5;
-      desiredVz = this.dashDirZ * 19.5;
+    if (dashTime > 0) {
+      // Integrate the easing curve over the frame, including the final partial step.
+      const distance = (t: number) => t * (10 + 9 * t / 0.26);
+      const burst = (distance(dashTime) - distance(this.dashTimer)) / Math.max(dt, 1e-6);
+      desiredVx = this.dashDirX * burst;
+      desiredVz = this.dashDirZ * burst;
     } else if (mag > 0.05 && this.outcome === "fighting") {
       const nx = input.moveX / Math.max(1, mag);
       const nz = input.moveZ / Math.max(1, mag);
       const maxSpd = input.sprint ? 10.5 : 8.0;
-      desiredVx = nx * maxSpd * Math.min(1, mag);
-      desiredVz = nz * maxSpd * Math.min(1, mag);
+      desiredVx = nx * maxSpd;
+      desiredVz = nz * maxSpd;
     }
 
     const accel = this.dashTimer > 0 ? 28 : 13;
-    this.velX += (desiredVx - this.velX) * Math.min(1, dt * accel);
-    this.velZ += (desiredVz - this.velZ) * Math.min(1, dt * accel);
+    this.velX += (desiredVx - this.velX) * -Math.expm1(-dt * accel);
+    this.velZ += (desiredVz - this.velZ) * -Math.expm1(-dt * accel);
 
     const nextX = this.heroPos.x + this.velX * dt;
     const nextZ = this.heroPos.z + this.velZ * dt;
@@ -1631,8 +1656,8 @@ export class CombatArena {
 
     // Real 3D Jump & Gravity Physics
     if (this.heroPos.y > 0 || this.velY > 0) {
+      this.heroPos.y += (this.velY - 13.25 * dt) * dt;
       this.velY -= 26.5 * dt;
-      this.heroPos.y += this.velY * dt;
       if (this.heroPos.y <= 0) {
         this.heroPos.y = 0;
         this.velY = 0;
@@ -1903,6 +1928,12 @@ export class CombatArena {
           this.hazards.splice(i, 1);
         }
       }
+    }
+
+    // Victory and stagger can clear the hazard list. Wait until iteration is complete.
+    if (this.counterPending) {
+      this.counterPending = false;
+      this.checkBossStaggerAndVictory();
     }
 
     // Flap Cyber Dragon wings when present!

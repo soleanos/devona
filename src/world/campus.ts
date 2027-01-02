@@ -1,3 +1,4 @@
+import { wildflowers } from "./tide";
 import { galleries, paving, canopy } from "./gardens";
 import { high, eco, sky, relief, ornament, polishedFloor, jade } from "./realism";
 import * as THREE from "three";
@@ -313,6 +314,7 @@ export class CampusWorld {
   ) {
     const tree = new THREE.Group();
     tree.position.set(x, 0, z);
+    if (!eco) wildflowers(tree, [[0, .61, 0]]);
 
     // Carved octagonal marble planter with dark soil
     const planter = new THREE.Mesh(
@@ -1957,6 +1959,7 @@ export class CampusWorld {
   }
 
   public setZone(zone: ZoneId) {
+    this.velX = this.velY = this.velZ = this.dashTimer = 0;
     this.currentZone = zone;
     this.zoneGroups.plaza.visible = zone === "plaza";
     this.zoneGroups.school.visible = zone === "school";
@@ -2149,7 +2152,7 @@ export class CampusWorld {
   }
 
   public triggerJump() {
-    if (this.playerPos.y > 0.06) return;
+    if (this.playerPos.y > 0.06 || this.velY > 0) return;
     this.velY = 10.8;
     this.onTrainingSfx?.("jump");
     this.spawnBurstRing(this.playerPos.x, this.playerPos.z, 0x38bdf8);
@@ -3006,15 +3009,16 @@ export class CampusWorld {
 
     this.cameraYaw -= input.camTurn * dt * 2.2;
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
-    if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
+    const dashTime = this.dashTimer;
+    this.dashTimer = Math.max(0, dashTime - dt);
     if (this.attackAnimTimer > 0) {
       this.attackAnimTimer = Math.max(0, this.attackAnimTimer - dt);
     }
 
     // Real 3D Jump & Gravity Physics
     if (this.playerPos.y > 0 || this.velY > 0) {
+      this.playerPos.y += (this.velY - 13.25 * dt) * dt;
       this.velY -= 26.5 * dt;
-      this.playerPos.y += this.velY * dt;
       if (this.playerPos.y <= 0) {
         this.playerPos.y = 0;
         this.velY = 0;
@@ -3026,14 +3030,17 @@ export class CampusWorld {
     let desiredVx = 0;
     let desiredVz = 0;
 
-    if (this.dashTimer > 0) {
-      desiredVx = this.dashDirX * 18.5;
-      desiredVz = this.dashDirZ * 18.5;
+    if (dashTime > 0) {
+      // Integrate the easing curve over the frame, including the final partial step.
+      const distance = (t: number) => t * (10 + 9 * t / 0.24);
+      const burst = (distance(dashTime) - distance(this.dashTimer)) / Math.max(dt, 1e-6);
+      desiredVx = this.dashDirX * burst;
+      desiredVz = this.dashDirZ * burst;
     } else if (mag > 0.05) {
       const nx = input.moveX / Math.max(1, mag);
       const nz = input.moveZ / Math.max(1, mag);
       const maxSpeed = input.sprint || this.trainingActive ? 11.2 : 6.8;
-      const targetSpd = maxSpeed * Math.min(1, mag);
+      const targetSpd = maxSpeed;
       const sin = Math.sin(this.cameraYaw);
       const cos = Math.cos(this.cameraYaw);
       desiredVx = (nx * cos + nz * sin) * targetSpd;
@@ -3041,12 +3048,12 @@ export class CampusWorld {
 
       // Soft console follow-camera when turning horizontally on mobile joystick!
       if (Math.abs(input.camTurn) < 0.01 && Math.abs(nx) > 0.25) {
-        this.cameraYaw -= nx * dt * 0.95;
+        this.cameraYaw -= nx * dt * 0.45;
       }
     }
 
     const accel = this.dashTimer > 0 ? 28 : mag > 0.05 ? 11 : 13;
-    const blend = Math.min(1, dt * accel);
+    const blend = -Math.expm1(-dt * accel);
     this.velX += (desiredVx - this.velX) * blend;
     this.velZ += (desiredVz - this.velZ) * blend;
 
@@ -3081,7 +3088,7 @@ export class CampusWorld {
       let diff = targetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.playerYaw += diff * Math.min(1, dt * 13);
+      this.playerYaw += diff * -Math.expm1(-dt * 15);
     }
 
     const airborne = this.playerPos.y > 0.08;
@@ -3109,10 +3116,10 @@ export class CampusWorld {
 
     // Subtle dynamic FOV boost + portrait-adaptive wide framing for vertical phones!
     const baseFov =
-      (this.dashTimer > 0 ? 60 : currentSpeed > 8.5 ? 56 : 52) +
+      (52 + Math.min(6, Math.max(0, currentSpeed - 6) * 0.55)) +
       portraitBoost * 14;
     if (Math.abs(camera.fov - baseFov) > 0.05) {
-      camera.fov += (baseFov - camera.fov) * Math.min(1, dt * 7);
+      camera.fov += (baseFov - camera.fov) * -Math.expm1(-dt * 7);
       camera.updateProjectionMatrix();
     }
 
@@ -3121,7 +3128,7 @@ export class CampusWorld {
     const desiredCamPos = new THREE.Vector3(
       this.playerPos.x +
         Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
-      this.playerPos.y * 0.45 + 2.0 + Math.sin(this.cameraPitch) * camDist,
+      this.playerPos.y * 0.26 + 2.0 + Math.sin(this.cameraPitch) * camDist,
       this.playerPos.z +
         Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * camDist,
     );
@@ -3130,10 +3137,10 @@ export class CampusWorld {
       desiredCamPos.z = Math.max(-9.4, Math.min(9.8, desiredCamPos.z));
       desiredCamPos.y = Math.min(7.5, desiredCamPos.y);
     }
-    camera.position.lerp(desiredCamPos, Math.min(1, dt * 9));
+    camera.position.lerp(desiredCamPos, -Math.expm1(-dt * 10));
     this.camLookSmooth.lerp(
-      new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.45, this.playerPos.z),
-      Math.min(1, dt * 11),
+      new THREE.Vector3(this.playerPos.x, this.playerPos.y * 0.42 + 1.45, this.playerPos.z),
+      -Math.expm1(-dt * 12),
     );
     camera.lookAt(this.camLookSmooth);
 
