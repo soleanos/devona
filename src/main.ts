@@ -1,3 +1,5 @@
+import { high, eco } from "./world/realism";
+import { lens } from "./world/lens";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -101,6 +103,8 @@ const ZONE_LABELS: Record<ZoneId, string> = {
 class DevonaGame {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
+  private prepareLens?: ReturnType<typeof lens>;
+  private studio!: THREE.Texture;
   private bloomPass: UnrealBloomPass;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
@@ -316,9 +320,9 @@ class DevonaGame {
       preserveDrawingBuffer: true,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, high ? 1.75 : eco ? 1 : 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !eco;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.78;
@@ -359,6 +363,7 @@ class DevonaGame {
     // Real PBR / HDR Studio Environment Lighting via PMREMGenerator + RoomEnvironment!
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.studio = this.scene.environment;
     pmrem.dispose();
 
     this.scene.background = new THREE.Color(0x5fa8e6);
@@ -379,6 +384,8 @@ class DevonaGame {
       0.34,
       0.94,
     );
+    if (!eco) this.prepareLens = lens(this.composer, this.camera);
+    this.bloomPass.enabled = !eco;
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -3159,6 +3166,8 @@ class DevonaGame {
 
   private capturePhotoPng() {
     this.sound.cameraShutter();
+    this.scene.environment = this.mode === "combat" || eco ? this.studio : this.campus.skyTextures?.[this.timeSlot] ?? this.studio;
+    this.prepareLens?.(this.scene, this.mode);
     this.composer.render();
     try {
       const dataUrl = this.renderer.domElement.toDataURL("image/png");
@@ -4043,6 +4052,8 @@ class DevonaGame {
       this.updateCombatHud();
     }
 
+    this.scene.environment = this.mode === "combat" || eco ? this.studio : this.campus.skyTextures?.[this.timeSlot] ?? this.studio;
+    this.prepareLens?.(this.scene, this.mode);
     this.composer.render();
   };
 }

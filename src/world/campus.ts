@@ -1,3 +1,4 @@
+import { high, sky, relief, ornament, polishedFloor, jade } from "./realism";
 import * as THREE from "three";
 import {
   HeroConfig,
@@ -199,7 +200,7 @@ export class CampusWorld {
   private heroLight: THREE.PointLight;
   private skyDomeMat: THREE.MeshBasicMaterial | null = null;
   private rooftopSkyMat: THREE.MeshBasicMaterial | null = null;
-  private skyTextures: Record<TimeSlot, THREE.CanvasTexture> | null = null;
+  public skyTextures: Record<TimeSlot, THREE.Texture> | null = null;
   private lampGlowMat: THREE.MeshStandardMaterial | null = null;
   private plazaAllyRig: CharacterRig | null = null;
   private animatedSpinners: THREE.Object3D[] = [];
@@ -235,7 +236,9 @@ export class CampusWorld {
     this.sunDir = new THREE.DirectionalLight(0xfff1dc, 1.15);
     this.sunDir.position.set(18, 32, 16);
     this.sunDir.castShadow = true;
-    this.sunDir.shadow.mapSize.set(1024, 1024);
+    this.sunDir.shadow.mapSize.setScalar(high ? 2048 : 1024);
+    this.sunDir.shadow.normalBias = 0.025;
+    this.sunDir.shadow.camera.far = 95;
     const d = 28;
     this.sunDir.shadow.camera.left = -d;
     this.sunDir.shadow.camera.right = d;
@@ -471,9 +474,9 @@ export class CampusWorld {
 
     // Crisp procedural atmospheric sky dome with live Morning / Afternoon / Evening palettes!
     this.skyTextures = {
-      0: this.createSkyDomeTexture(0),
-      1: this.createSkyDomeTexture(1),
-      2: this.createSkyDomeTexture(2),
+      0: sky(this.createSkyDomeTexture(0), 0),
+      1: sky(this.createSkyDomeTexture(1), 1),
+      2: sky(this.createSkyDomeTexture(2), 2),
     };
     this.skyDomeMat = new THREE.MeshBasicMaterial({
       map: this.skyTextures[0],
@@ -493,8 +496,7 @@ export class CampusWorld {
       new THREE.MeshStandardMaterial({
         color: 0xc2b8a8,
         map: floorTex.map,
-        bumpMap: floorTex.bumpMap,
-        bumpScale: 0.09,
+        ...relief(floorTex.bumpMap),
         emissive: 0x38bdf8,
         emissiveMap: floorTex.emissiveMap,
         emissiveIntensity: 0.16,
@@ -545,6 +547,7 @@ export class CampusWorld {
     step1.position.y = 0.175;
     step1.receiveShadow = true;
     g.add(step1);
+    ornament(g, goldMat);
 
     const step2 = new THREE.Mesh(
       new THREE.CylinderGeometry(1.9, 2.2, 0.65, 8),
@@ -558,7 +561,8 @@ export class CampusWorld {
     const armillary = new THREE.Group();
     armillary.position.y = 2.85;
     const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.85, 0),
+      new THREE.OctahedronGeometry(0.85, high ? 6 : 0),
+      high ? jade() :
       new THREE.MeshStandardMaterial({
         color: 0x00f5d4,
         emissive: 0x06b6d4,
@@ -566,8 +570,8 @@ export class CampusWorld {
         roughness: 0.15,
       }),
     );
-    const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 32), goldMat);
-    const ringB = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.05, 8, 32), goldMat);
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, high ? 32 : 8, high ? 192 : 32), goldMat);
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.05, high ? 32 : 8, high ? 192 : 32), goldMat);
     ringB.rotation.x = Math.PI / 3;
     ringB.rotation.y = Math.PI / 4;
     armillary.add(crystal, ringA, ringB);
@@ -976,11 +980,10 @@ export class CampusWorld {
     // Warm sunlit polished wood parquet floor
     const parquet = createWoodParquetTextures(false);
     const woodFloor = new THREE.Mesh(
-      new THREE.BoxGeometry(24, 0.8, 22),
+      new THREE.BoxGeometry(24, 0.8, 22, high ? 96 : 1, 1, high ? 88 : 1),
       new THREE.MeshStandardMaterial({
         map: parquet.map,
-        bumpMap: parquet.bumpMap,
-        bumpScale: 0.05,
+        ...relief(parquet.bumpMap),
         roughness: 0.34,
         metalness: 0.12,
       }),
@@ -988,6 +991,7 @@ export class CampusWorld {
     woodFloor.position.y = -0.4;
     woodFloor.receiveShadow = true;
     g.add(woodFloor);
+    polishedFloor(g);
 
     // Architectural Walls & Vaulted Ceiling (crisp interior matching b1.webp!)
     const wallMat = new THREE.MeshStandardMaterial({
