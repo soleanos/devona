@@ -290,6 +290,7 @@ export interface SaveDataV1 {
   nextMissionIdx: number;
   completedMissions: number[];
   completedSandboxes: string[];
+  completedIncidents: string[];
   dailyQuests: DailyQuestProgress[];
   dailyQuestDay: number;
   confidants: Record<ConfidantId, number>;
@@ -1932,6 +1933,7 @@ export function loadSaveData(): SaveDataV1 | null {
       completedMissions: Array.isArray(parsed.completedMissions)
         ? parsed.completedMissions
         : [],
+      completedIncidents: Array.isArray(parsed.completedIncidents) ? parsed.completedIncidents.filter(id => typeof id === "string") : [],
       completedSandboxes: Array.isArray(parsed.completedSandboxes)
         ? parsed.completedSandboxes
         : [],

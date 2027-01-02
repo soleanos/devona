@@ -38,7 +38,7 @@ export function lens(composer: EffectComposer, camera: T.PerspectiveCamera) {
         if(dist<85.){
           float occ=0.;
           vec2 pixel=1./vec2(textureSize(depthTex,0));
-          for(int i=0;i<8;i++){
+          for(int i=0;i<${high ? 8 : 4};i++){
             float a=float(i)*2.39996;
             vec3 delta=pointAt(v+pixel*vec2(cos(a),sin(a))*(3.+float(i))*clamp(10./dist,0.5,2.))-p;
             float d=max(length(delta),0.0001);
@@ -50,15 +50,15 @@ export function lens(composer: EffectComposer, camera: T.PerspectiveCamera) {
             for(int i=1;i<=4;i++) col+=texture2D(tDiffuse,v-velocity*float(i)*0.25).rgb;
             col*=0.2;
           }
-          col*=1.-occ*0.065;
+          col*=1.-occ*${high ? "0.065" : "0.10"};
         }
         float lengthFog=min(dist,55.);
         float sum=0.;
-        for(int i=0;i<8;i++){
-          vec3 q=eye+normalize(ray)*lengthFog*((float(i)+0.5)/8.);
+        for(int i=0;i<${high ? 8 : 4};i++){
+          vec3 q=eye+normalize(ray)*lengthFog*((float(i)+0.5)/${high ? "8." : "4."});
           sum+=exp(-max(q.y,0.)*0.32)*(0.8+0.2*sin(q.x*0.45+q.z*0.3));
         }
-        col=mix(col,tint,1.-exp(-density*lengthFog*sum/8.));
+        col=mix(col,tint,1.-exp(-density*lengthFog*sum/${high ? "8." : "4."}));
         float l=dot(col,vec3(0.2126,0.7152,0.0722));
         col=mix(vec3(l),col,1.055)*mix(vec3(0.97,1.,1.035),vec3(1.05,1.01,0.96),smoothstep(0.1,0.85,l));
         gl_FragColor=vec4(max(col,vec3(0.)),1.);

@@ -1,3 +1,5 @@
+import { INCIDENTS, IncidentDesk } from "./game/incidents";
+import { executeSandbox } from "./game/sandbox-runner";
 import { high, eco } from "./world/realism";
 import { lens } from "./world/lens";
 import * as THREE from "three";
@@ -30,7 +32,6 @@ import {
 import {
   SANDBOX_CHALLENGES,
   SandboxChallenge,
-  runSandboxCode,
 } from "./game/sandbox";
 import {
   AURA_PRESETS,
@@ -143,6 +144,16 @@ class DevonaGame {
   private initialUltime = 35;
   private credits = 150;
   private completedSandboxes = new Set<string>();
+  private completedIncidents = new Set<string>();
+  private incidentDesk = new IncidentDesk((id) => {
+    if (this.completedIncidents.has(id)) return;
+    this.completedIncidents.add(id);
+    this.addCredits(180);
+    this.gainXp(120);
+    this.persistSave();
+    this.refreshCalendarHud();
+    this.showToast("🛠️", "Incident résolu !", "+120 XP · crédits de production");
+  }, (id) => this.completedIncidents.has(id));
   private dailyQuests: DailyQuestProgress[] = generateDailyQuests(12);
   private dailyQuestDay = 12;
   private confidants: Record<ConfidantId, number> = {
@@ -309,6 +320,28 @@ class DevonaGame {
 
   private clock = new THREE.Clock();
   private elapsed = 0;
+  private radarLast = -1;
+  private frameSample = 0;
+  private frameCount = 0;
+  private pixelRatio = 1;
+  private pixelCeiling = 1;
+  private adjustQuality(rawDt: number) {
+    if (eco || document.hidden || rawDt > 2 || rawDt <= 0) return;
+    this.frameSample += rawDt;
+    this.frameCount++;
+    if (this.frameSample < 2.5) return;
+    const fps = this.frameCount / this.frameSample;
+    this.frameSample = 0;
+    this.frameCount = 0;
+    const target = high ? 50 : 30;
+    const next = fps < target * 0.8
+      ? Math.max(Math.min(0.65, this.pixelCeiling), this.pixelRatio - 0.15)
+      : fps > target + 7 ? Math.min(this.pixelCeiling, this.pixelRatio + 0.1) : this.pixelRatio;
+    if (Math.abs(next - this.pixelRatio) < 0.05) return;
+    this.pixelRatio = next;
+    this.renderer.setPixelRatio(next);
+    this.composer.setPixelRatio(next);
+  }
 
   constructor() {
     this.hydrateSaveData();
@@ -320,7 +353,9 @@ class DevonaGame {
       preserveDrawingBuffer: true,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, high ? 1.75 : eco ? 1 : 1.25));
+    this.pixelCeiling = Math.min(window.devicePixelRatio, high ? 1.75 : eco ? 1 : 1.25);
+    this.pixelRatio = this.pixelCeiling;
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = !eco;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -438,7 +473,7 @@ class DevonaGame {
       this.elSandboxDialog.open ||
       this.elDebugRushDialog.open ||
       this.elEventDialog.open ||
-      this.elGuideDialog.open
+      this.elGuideDialog.open || this.incidentDesk.dialog.open
     );
   }
 
@@ -477,6 +512,7 @@ class DevonaGame {
     this.nextMissionIdx = saved.nextMissionIdx;
     this.completedMissions = new Set(saved.completedMissions);
     this.completedSandboxes = new Set(saved.completedSandboxes);
+    this.completedIncidents = new Set(saved.completedIncidents);
     this.dailyQuests = saved.dailyQuests;
     this.dailyQuestDay = saved.dailyQuestDay;
     this.confidants = { ...saved.confidants };
@@ -519,6 +555,7 @@ class DevonaGame {
       nextMissionIdx: this.nextMissionIdx,
       completedMissions: Array.from(this.completedMissions),
       completedSandboxes: Array.from(this.completedSandboxes),
+      completedIncidents: Array.from(this.completedIncidents),
       dailyQuests: this.dailyQuests,
       dailyQuestDay: this.dailyQuestDay,
       confidants: { ...this.confidants },
@@ -561,6 +598,7 @@ class DevonaGame {
     this.nextMissionIdx = 0;
     this.completedMissions.clear();
     this.completedSandboxes.clear();
+    this.completedIncidents.clear();
     this.dailyQuests = generateDailyQuests(12);
     this.dailyQuestDay = 12;
     this.confidants = { nox: 0, strategia: 0, ally: 0 };
@@ -1301,6 +1339,10 @@ class DevonaGame {
       });
     });
 
+    document.getElementById("btn-incident-desk")!.addEventListener("click", () => {
+      this.toggleNotebook(false);
+      this.incidentDesk.open();
+    });
     document
       .getElementById("btn-open-sandbox-from-carnet")!
       .addEventListener("click", () => {
@@ -1411,6 +1453,13 @@ class DevonaGame {
     // Live JS Sandbox Mini-IDE <dialog> events
     document.getElementById("btn-sb-close")!.addEventListener("click", () => {
       this.elSandboxDialog.close();
+    });
+    document.getElementById("sb-editor")!.addEventListener("input", () => {
+      this.sandboxToken++;
+      this.sandboxPassed = false;
+      (document.getElementById("btn-sb-run") as HTMLButtonElement).disabled = false;
+      document.getElementById("sb-win-bar")!.classList.add("hidden");
+      document.getElementById("sb-results")!.textContent = "Code modifié. Relance les tests.";
     });
     document.getElementById("btn-sb-run")!.addEventListener("click", () => {
       this.runActiveSandboxTests();
@@ -1524,6 +1573,7 @@ class DevonaGame {
       .addEventListener("click", () => {
         if (!this.activeMission) return;
         const m = this.activeMission;
+        const firstClear = !this.completedMissions.has(m.id);
         this.completedMissions.add(m.id);
         this.nextMissionIdx = (m.id + 1) % CODE_REVIEW_MISSIONS.length;
         this.closeLessonModal();
@@ -1533,7 +1583,7 @@ class DevonaGame {
         if (this.completedMissions.size >= 6) this.unlockTrophy("clean_coder");
         this.recordQuestProgress("pr", 1);
 
-        if (!this.activeMissionIsReview) {
+        if (firstClear && !this.activeMissionIsReview) {
           this.bonusAtk += 15;
           const yen = this.addCredits(200);
           this.gainXp(95);
@@ -1902,6 +1952,7 @@ class DevonaGame {
           </div>
         `;
       }
+      document.getElementById("incident-count")!.textContent = `${this.completedIncidents.size} / ${INCIDENTS.length}`;
       document.getElementById("carnet-sandbox-count")!.textContent =
         `${this.completedSandboxes.size} / ${SANDBOX_CHALLENGES.length} défis`;
       const drBest = document.getElementById("carnet-debugrush-best");
@@ -2839,6 +2890,8 @@ class DevonaGame {
   }
 
   private loadSandboxChallenge(ch: SandboxChallenge) {
+    this.sandboxToken++;
+    (document.getElementById("btn-sb-run") as HTMLButtonElement).disabled = false;
     this.activeSandbox = ch;
     this.sandboxPassed = false;
     document.getElementById("sb-tag")!.textContent =
@@ -2867,12 +2920,22 @@ class DevonaGame {
     });
   }
 
-  private runActiveSandboxTests() {
+  private sandboxToken = 0;
+  private async runActiveSandboxTests() {
     const code = (
       document.getElementById("sb-editor") as HTMLTextAreaElement
     ).value;
-    const report = runSandboxCode(this.activeSandbox, code);
+    const token = ++this.sandboxToken;
     const out = document.getElementById("sb-results")!;
+    const btn = document.getElementById("btn-sb-run") as HTMLButtonElement;
+    btn.disabled = true;
+    this.sandboxPassed = false;
+    document.getElementById("sb-win-bar")!.classList.add("hidden");
+    out.textContent = "Exécution des tests…";
+    const report = await executeSandbox(this.activeSandbox, code);
+    if (token !== this.sandboxToken) return;
+    btn.disabled = false;
+    if (!this.elSandboxDialog.open) return;
     out.innerHTML = "";
 
     if (report.compileError) {
@@ -3546,6 +3609,7 @@ class DevonaGame {
       if (this.elDebugRushDialog.open) this.elDebugRushDialog.close();
       if (this.elEventDialog.open) this.elEventDialog.close();
       if (this.elGuideDialog.open) this.elGuideDialog.close();
+      if (this.incidentDesk.dialog.open) this.incidentDesk.dialog.close();
       if (this.campus.photoMode) this.exitPhotoMode();
       this.campus.stopTrainingChallenge();
       this.syncTrainingUiState(false);
@@ -3640,7 +3704,7 @@ class DevonaGame {
           CODE_REVIEW_MISSIONS[
             this.nextMissionIdx % CODE_REVIEW_MISSIONS.length
           ];
-        this.openCodeReviewMission(mission, false);
+        this.openCodeReviewMission(mission, this.completedMissions.has(mission.id));
       } else if (item.activityId === "hangout") {
         this.openConfidantScene("nox");
       } else if (item.activityId === "confidant-strategia") {
@@ -3942,7 +4006,11 @@ class DevonaGame {
 
   private animate = () => {
     requestAnimationFrame(this.animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const rawDt = this.clock.getDelta();
+    // Suspend simulation/render in background, avoiding a catch-up spike on return.
+    if (document.hidden) return;
+    this.adjustQuality(rawDt);
+    const dt = Math.min(rawDt, 0.05);
     this.elapsed += dt;
 
     // Tick 60s Dev Chrono Quiz countdown when active
@@ -4002,7 +4070,10 @@ class DevonaGame {
         this.camera,
         this.mode === "title",
       );
-      this.drawCampusRadar();
+      if (this.elapsed - this.radarLast >= 0.1) {
+        this.radarLast = this.elapsed;
+        this.drawCampusRadar();
+      }
 
       if (
         this.mode === "campus" &&

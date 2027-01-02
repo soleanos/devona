@@ -420,9 +420,13 @@
           <div id="carnet-pane-courses" class="carnet-pane">
             <div id="dev-rank-card" class="dev-rank-card"></div>
             <div class="course-quick-banners">
+              <button id="btn-incident-desk" class="sandbox-banner-btn" type="button">
+                <span>🛠️ <strong>Centre d’incidents</strong> · Analyse les signaux de production</span>
+                <span class="chrono-best-tag" id="incident-count">0 / 4</span>
+              </button>
               <button id="btn-open-sandbox-from-carnet" class="sandbox-banner-btn" type="button">
                 <span>💻 <strong>Sandbox JS</strong> · Écris du vrai code (+ATQ &amp; XP)</span>
-                <span class="chrono-best-tag" id="carnet-sandbox-count">0 / 12 défis</span>
+                <span class="chrono-best-tag" id="carnet-sandbox-count">0 / 16 défis</span>
               </button>
               <button id="btn-open-debugrush-from-carnet" class="debugrush-banner-btn" type="button">
                 <span>🐛 <strong>Debug Rush (60s)</strong> · Corrige des bugs en série</span>
@@ -538,6 +542,15 @@
         </div>
       </div>
 
+      <dialog id="incident-dialog" class="game-dialog sandbox-dialog" aria-labelledby="incident-title">
+        <div class="dialog-shell">
+        <div class="map-header">
+          <h2 id="incident-title">Centre d’incidents de production</h2>
+          <button id="incident-close" class="modal-close-btn" aria-label="Fermer">✕</button>
+        </div>
+        <div id="incident-content" class="incident-content"></div>
+        </div>
+      </dialog>
       <!-- Native <dialog> for Live JavaScript Sandbox Mini-IDE -->
       <dialog id="sandbox-dialog" class="game-dialog sandbox-dialog" closedby="any" aria-labelledby="sb-title">
         <div class="dialog-shell sandbox-shell">

@@ -52,8 +52,8 @@ export function paving(group: T.Group) {
       const geo = new T.RingGeometry(
         3.2,
         25.9,
-        high ? 256 : 96,
-        high ? 100 : 1,
+        high ? 160 : 96,
+        high ? 48 : 1,
       );
       const mat = new T.MeshStandardMaterial({
         map,
@@ -92,7 +92,7 @@ export function canopy(tree: T.Group, bark: T.Material) {
     pos.setZ(i, 0.26 * Math.abs(pos.getX(i)) + 0.23 * pos.getY(i) ** 2);
   }
   shape.computeVertexNormals();
-  const perTip = high ? 95 : 38;
+  const perTip = high ? 56 : 22;
   const leaves = new T.InstancedMesh(
     shape,
     new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 0.72 }),
@@ -153,7 +153,8 @@ export function canopy(tree: T.Group, bark: T.Material) {
       }
     }
   }
-  leaves.castShadow = high;
+  leaves.castShadow = false;
+  // Branches retain shadows; avoiding thousands of individual leaf shadows saves a full pass.
   leaves.receiveShadow = true;
   twigs.castShadow = true;
   tree.rotation.y = tree.position.x * 0.7;

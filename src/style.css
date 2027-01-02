@@ -3866,3 +3866,9 @@ body.photo-mode #interact-prompt {
 
 
 
+
+.incident-content { display: grid; gap: .75rem; padding: 1rem; text-align: left; }
+.incident-content p { margin: 0; line-height: 1.5; }
+.incident-content .nb-item { white-space: normal; text-align: left; padding: .8rem; }
+.incident-signal { padding: .85rem; background: #070e1c; border-left: 3px solid #ffc300; border-radius: .4rem; font-family: monospace; overflow-wrap: anywhere; color: #e2e8f0; }
+.incident-feedback { padding: .8rem; background: rgba(0,245,212,.1); border-radius: .4rem; }

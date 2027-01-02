@@ -375,6 +375,71 @@ export const SANDBOX_CHALLENGES: SandboxChallenge[] = [
       { label: "topElement([])", args: [[]], expected: null },
     ],
   },
+  {
+    id: "sb-p95",
+    tag: "OBSERVABILITÉ · LATENCE",
+    title: "Défi #13 · Calculer le p95 de l'API",
+    fnName: "percentile95",
+    briefing: "Retourne le percentile 95 (rang supérieur : ceil(0,95 × n)) des latences en ms, ou null si le tableau est vide.",
+    starterCode: "function percentile95(latences) { return null; }",
+    hint: "Trie une copie puis prends l'indice Math.ceil(0.95 * longueur) - 1.",
+    solutionCode: "function percentile95(latences) { if (!latences.length) return null; const sorted=[...latences].sort((a,b)=>a-b); return sorted[Math.ceil(sorted.length*0.95)-1]; }",
+    rewardXp: 125, rewardCredits: 230, rewardAtk: 10,
+    tests: [
+      {label:"p95 de 1 à 20",args:[Array.from({length:20},(_,i)=>20-i)],expected:19},
+      {label:"latence unique",args:[[82]],expected:82},
+      {label:"aucune mesure",args:[[]],expected:null},
+    ]
+  },
+  {
+    id: "sb-idempotence",
+    tag: "MESSAGING · IDEMPOTENCE",
+    title: "Défi #14 · Dédupliquer des événements",
+    fnName: "dedupliquer",
+    briefing: "Retourne la liste des événements uniques par id, en conservant la première occurrence et l'ordre d'arrivée.",
+    starterCode: "function dedupliquer(events) { return []; }",
+    hint: "Utilise un Set d'identifiants déjà rencontrés.",
+    solutionCode: "function dedupliquer(events) { const seen=new Set(); return events.filter(e=>{if(seen.has(e.id))return false; seen.add(e.id);return true;}); }",
+    rewardXp: 125, rewardCredits: 230, rewardAtk: 10,
+    tests:[
+      {label:"doublon de message",args:[[{id:"a",v:1},{id:"b",v:2},{id:"a",v:3}]],expected:[{id:"a",v:1},{id:"b",v:2}]},
+      {label:"aucun message",args:[[]],expected:[]},
+      {label:"ordre conservé",args:[[{id:3},{id:1},{id:2}]],expected:[{id:3},{id:1},{id:2}]}
+    ]
+  },
+  {
+    id: "sb-reconciliation",
+    tag: "BDD · MIGRATION",
+    title: "Défi #15 · Réconcilier deux bases",
+    fnName: "reconcilier",
+    briefing: "À partir des tableaux de clés source et cible, retourne {manquants, inattendus}, deux listes de clés uniques triées numériquement.",
+    starterCode: "function reconcilier(source, cible) { return {manquants: [], inattendus: []}; }",
+    hint: "Deux Set et une différence dans chaque sens, puis un tri numérique.",
+    solutionCode: "function reconcilier(source,cible) {const s=new Set(source),c=new Set(cible);return {manquants:[...s].filter(k=>!c.has(k)).sort((a,b)=>a-b),inattendus:[...c].filter(k=>!s.has(k)).sort((a,b)=>a-b)};}",
+    rewardXp: 140, rewardCredits: 260, rewardAtk: 12,
+    tests:[
+      {label:"écarts dans les deux sens",args:[[1,2,3],[2,3,4]],expected:{manquants:[1],inattendus:[4]}},
+      {label:"clés identiques",args:[[2,1,1],[1,2]],expected:{manquants:[],inattendus:[]}},
+      {label:"tri numérique",args:[[10,2,2],[]],expected:{manquants:[2,10],inattendus:[]}}
+    ]
+  },
+  {
+    id: "sb-circuit",
+    tag: "RESILIENCE · CIRCUIT BREAKER",
+    title: "Défi #16 · Protéger le service",
+    fnName: "decisionCircuit",
+    briefing: "Retourne OPEN si le nombre d'échecs consécutifs atteint le seuil et que le délai de refroidissement n'est pas écoulé ; HALF_OPEN après ce délai ; CLOSED sous le seuil.",
+    starterCode: "function decisionCircuit(echecs, seuil, elapsedMs, cooldownMs) { return 'CLOSED'; }",
+    hint: "Traite d'abord le seuil puis compare elapsedMs à cooldownMs.",
+    solutionCode: "function decisionCircuit(echecs,seuil,elapsedMs,cooldownMs) {if(echecs<seuil)return 'CLOSED';return elapsedMs>=cooldownMs?'HALF_OPEN':'OPEN';}",
+    rewardXp: 140, rewardCredits: 260, rewardAtk: 12,
+    tests:[
+      {label:"service sain",args:[2,3,0,10000],expected:"CLOSED"},
+      {label:"circuit ouvert",args:[3,3,2000,10000],expected:"OPEN"},
+      {label:"sonde permise",args:[5,3,10000,10000],expected:"HALF_OPEN"}
+    ]
+  },
+
 ];
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -384,6 +449,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     if (a.length !== b.length) return false;
     return a.every((v, i) => deepEqual(v, b[i]));
   }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (typeof a === "object" && typeof b === "object") {
     const ka = Object.keys(a as Record<string, unknown>);
     const kb = Object.keys(b as Record<string, unknown>);
