@@ -459,7 +459,7 @@ class DevonaGame {
       this.joyMoveX = this.joyMoveZ = 0;
       this.joySprint = false;
     });
-    document.getElementById("btn-story")!.onclick = () => this.story.start(this.campus.player);
+    document.getElementById("btn-story")!.onclick = () => this.story.start();
     setupMobileTitle();
     this.buildHeroSelector();
     this.refreshTitleSaveUi();

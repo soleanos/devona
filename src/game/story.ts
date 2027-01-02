@@ -1,7 +1,8 @@
 import * as T from "three";
-import { chapters, readPath, saveKey, resolveImpact, parryTime } from "./tide";
+import { chapters, readPath, saveKey } from "./tide";
 import { coastline, sentinel, releaseWorld } from "../world/tide";
-import type { CharacterRig } from "../world/character";
+import { Duel } from "./duel";
+import { originHero } from "../world/origin";
 import type { SoundEngine } from "../audio/sound";
 import "./story.css";
 
@@ -24,8 +25,13 @@ export class Story {
   active = false;
   private path: number[] = [];
   private world?: ReturnType<typeof coastline>;
-  private hero!: CharacterRig;
-  private home!: T.Object3D;
+  private hero!: ReturnType<typeof originHero>;
+  private duel?: Duel;
+  private sidestep = 0;
+  private swing = 0;
+  private impact = 0;
+  private startHP = 100;
+
   private camera = new T.PerspectiveCamera(54, 1, 0.1, 175);
   private pos = new T.Vector3();
   private velocity = new T.Vector3();
@@ -33,14 +39,22 @@ export class Story {
   private health = 100;
   private stage = 0;
   private enemy!: ReturnType<typeof sentinel>;
-  private life = 0;
+  private get cfg() {
+    return chapters[this.path.length];
+  }
+  private get boss() {
+    return (
+      this.stage === this.cfg.foes.length - 1 ||
+      (this.path.length === 0 && this.stage === 2)
+    );
+  }
+  private get life() {
+    return this.stage < this.cfg.foes.length;
+  }
+  private get enemyZ() {
+    return 4 - this.stage * (19 / (this.cfg.foes.length - 1));
+  }
   private relics = 0;
-  private wind = 0;
-  private recovery = 0;
-  private followUp = false;
-  private guard = 0;
-  private cooldown = 0;
-  private strike = 0;
   private dash = 0;
   private dashCD = 0;
   private hint = "";
@@ -59,6 +73,19 @@ export class Story {
       this.stored = false;
     }
     this.label();
+    get("duel-commands")
+      .querySelectorAll("button")
+      .forEach((button, i) => {
+        button.onpointerdown = (e) => {
+          if (e.button === 0) {
+            e.preventDefault();
+            this.order(i);
+          }
+        };
+        button.onclick = (e) => {
+          if (!e.detail) this.order(i);
+        };
+      });
     for (const el of document.querySelectorAll<HTMLButtonElement>(
       "[data-tide]",
     )) {
@@ -84,16 +111,14 @@ export class Story {
   private label() {
     write(
       "btn-story",
-      this.path.length === 3
-        ? "✦  Épilogue · La Treizième Marée"
+      this.path.length === chapters.length
+        ? "✦  Épilogue · Origin"
         : this.path.length
-          ? "✦  Reprendre l’histoire · " + (this.path.length + 1) + "/3"
-          : "✦  Histoire · La Treizième Marée",
+          ? "✦  Reprendre l’histoire · " + (this.path.length + 1) + "/6"
+          : "✦  Histoire · Origin",
     );
   }
-  start(hero: CharacterRig) {
-    this.hero = hero;
-    this.home = hero.root.parent!;
+  start() {
     this.active = true;
     document.body.dataset.mode = "story";
     get("title-screen").classList.add("hidden");
@@ -114,8 +139,10 @@ export class Story {
   }
   private cleanup() {
     if (!this.world) return;
-    this.home.add(this.hero.root);
-    this.hero.auraRing.position.y = 0.03;
+    this.duel = undefined;
+    this.mode(false);
+    this.enemy.root.removeFromParent();
+    releaseWorld(this.enemy.root);
     releaseWorld(this.world.scene);
     this.world = undefined;
   }
@@ -126,6 +153,7 @@ export class Story {
     choices: [string, () => void][],
   ) {
     this.playing = false;
+    this.dialog.dataset.intro = String(!this.world);
     write("tide-tag", tag);
     write("tide-title", title);
     write("tide-copy", copy);
@@ -152,9 +180,9 @@ export class Story {
     const [title, copy] = cfg.pages[i];
     const last = i === cfg.pages.length - 1;
     this.panel(
-      "La Treizième Marée · " +
+      "Origin · " +
         (this.path.length + 1) +
-        " / 3  ·  " +
+        " / 6  ·  " +
         (i + 1) +
         "/" +
         cfg.pages.length,
@@ -178,10 +206,10 @@ export class Story {
   }
   private ending() {
     this.panel(
-      "La Treizième Marée · Épilogue",
-      "Jeudi, dix-neuf heures",
+      "Origin · Épilogue",
+      "Le premier lundi",
       this.path.map((v, i) => chapters[i].echo[v]).join("\n\n") +
-        "\n\nJ’ai posé les doigts sur les touches. À la troisième fausse note, quelqu’un a ri de l’autre côté du mur. J’ai continué.",
+        "\n\nLundi, je suis retourné au travail. J’ai commencé par ajouter un bouton à chaque implant. Une seule personne pouvait l’actionner. Celle qui le portait.",
       [
         [
           "Rejouer depuis le début",
@@ -208,15 +236,11 @@ export class Story {
   }
   private decide() {
     const cfg = chapters[this.path.length];
-    const secret = [
-      "Dans le combiné, j’ai reconnu le bruit de vaisselle du dimanche. Papa, tout bas, répétait son excuse avant d’appeler.",
-      "Sur la facture, une note de Jeanne. « J’ai gardé le jeudi où tu as joué du piano pour la première fois. »",
-      "Tout en bas du dernier vitrail, Nacre avait gravé son premier souvenir. Une main humaine avait écrit « merci » dans une case réservée aux erreurs.",
-    ][this.path.length];
+    const secret = cfg.secret;
     this.panel(
       cfg.name,
-      "La mémoire retrouvée",
-      cfg.memory + (this.relics === 3 ? "\n\n" + secret : ""),
+      "Liaison rompue",
+      cfg.memory + (this.relics === cfg.foes.length ? "\n\n" + secret : ""),
       [cfg.keep, cfg.release].map((choice, i) => [
         choice,
         () => {
@@ -230,10 +254,12 @@ export class Story {
             cfg.echo[i],
             [
               [
-                this.path.length === 3 ? "Lire l’épilogue" : "Chapitre suivant",
+                this.path.length === chapters.length
+                  ? "Lire l’épilogue"
+                  : "Chapitre suivant",
                 () => {
                   this.cleanup();
-                  if (this.path.length === 3) this.ending();
+                  if (this.path.length === chapters.length) this.ending();
                   else this.chapter();
                 },
               ],
@@ -247,8 +273,8 @@ export class Story {
     if (!this.playing) return;
     this.panel(
       "Pause · Chapitre " + (this.path.length + 1),
-      "La Treizième Marée",
-      "Avance vers la rosace. Frappe au contact (J). Pare (F) à l’apparition du signal doré pour riposter. Saut (espace), dash (Maj). Récupère les trois éclats dorés avant de briser les sceaux pour découvrir une scène cachée. Le retour à l’accueil reprend au début du chapitre.",
+      "Origin",
+      "Explore avec le joystick ou les flèches. Récupère les fragments dorés avant chaque duel pour découvrir un secret. Au combat, utilise les boutons ou les touches 1 à 5. Trois timings parfaits ou contres activent Rupture, qui inflige 12 dégâts et te rend la main. Frappe dans la zone dorée. Esquive dans les 490 dernières millisecondes ou pare dans les 230 dernières. Chaque contre recharge 1 PA. Le retour à l’accueil reprend au début du chapitre.",
       [["Reprendre", () => this.resume()]],
     );
   }
@@ -261,23 +287,23 @@ export class Story {
     const level = this.path.length;
     this.world = coastline(level);
     const scene = this.world.scene;
+    this.hero = originHero();
     scene.add(this.hero.root);
     this.hero.root.visible = true;
-    this.enemy = sentinel(scene, level);
+
     this.pos.set(0, 0, 11);
     this.velocity.set(0, 0, 0);
     this.face = Math.PI;
     this.stage =
-      this.guard =
-      this.cooldown =
-      this.strike =
       this.dash =
       this.dashCD =
       this.hintTime =
+      this.swing =
+      this.impact =
+      this.relics =
         0;
     this.health = 100;
-    this.relics = 0;
-    for (let i = 0; i < 10; i++) this.hero.updateAnim(0.025, this.time, 0);
+    this.mode(false);
     this.spawn();
     write("tide-name", chapters[level].name);
     get("tide-hud").classList.remove("hidden");
@@ -287,46 +313,205 @@ export class Story {
     this.frame(0.001, 0, 0);
   }
   private spawn() {
-    this.life = 3 + this.path.length + this.stage;
-    this.enemy.root.position.set(
-      this.stage === 1 ? 2 : 0,
-      0,
-      3 - 9 * this.stage,
-    );
+    if (this.enemy?.root.parent) {
+      this.enemy.root.removeFromParent();
+      releaseWorld(this.enemy.root);
+    }
+    const name = this.cfg.foes[this.stage];
+    this.enemy = sentinel(this.world!.scene, this.path.length, name);
+    this.enemy.root.position.set(0, 0, this.enemyZ);
+    this.enemy.body.scale.setScalar(this.boss ? 1.32 : 0.84);
     const relic = this.world!.relic;
     relic.visible = true;
-    relic.position.set(this.stage === 1 ? 3.35 : -3.35, 1, 7 - 9 * this.stage);
-    this.enemy.root.visible = true;
-    this.enemy.ring.visible = false;
-    this.enemy.body.rotation.x = 0;
-    this.enemy.body.scale.setScalar(1 + this.stage * 0.13);
-    this.followUp = false;
-    this.wind = this.recovery = 0;
+    relic.position.set(this.stage % 2 ? 2.45 : -2.45, 1, this.enemyZ + 4);
+    this.startHP = Math.max(50, this.health);
+  }
+  private mode(battle: boolean) {
+    get("tide-hud").classList.toggle("battle", battle);
+    get("touch-joystick-zone").classList.toggle("hidden", battle);
+  }
+  private begin() {
+    this.mode(true);
+    this.velocity.set(0, 0, 0);
+    this.pos.set(0, 0, this.enemyZ + 3.45);
+    this.hero.root.position.copy(this.pos);
+    this.hero.root.rotation.y = Math.PI;
+    this.world!.shade.position.set(0, 0.042, this.pos.z);
+    this.face = Math.PI;
+    this.dash = this.dashCD = this.sidestep = this.swing = this.impact = 0;
+    this.enemy.root.position.set(0, 0, this.enemyZ);
+    this.duel = new Duel(
+      this.health,
+      this.boss ? 16 + this.path.length * 3 + this.stage : 6 + this.path.length,
+      this.boss,
+      this.path.length,
+      this.path[0] === 0 ? 1 : 0,
+    );
+    if (this.path[0] === 1) this.duel.ap++;
+    this.sound.portalEnter();
+  }
+  private order(i: number) {
+    const d = this.duel;
+    if (!d || !this.playing) return;
+    const before = d.phase;
+    d.input(i);
+    if (before === "choice" && d.phase === "aim") this.sound.uiClick();
+    if (before === "defend" && d.phase === "feedback") {
+      this.sound.weakChime();
+      if (i === 1) this.swing = 0.38;
+      else this.sidestep = 0.45;
+    }
+    if (before === "aim" && d.phase === "feedback") {
+      this.sound.slash(true);
+      this.swing = 0.38;
+    }
+  }
+  private battle(dt: number) {
+    const d = this.duel!,
+      prior = d.phase;
+    d.tick(dt);
+    this.health = d.hp;
+    if (prior === "aim" && d.phase === "feedback") {
+      this.sound.slash(false);
+      this.swing = 0.38;
+    }
+    if (prior === "defend" && d.phase === "feedback") {
+      this.sound.hitPlayer();
+      this.impact = 0.28;
+    }
+    if (d.phase === "lost") {
+      this.panel(
+        "Origin · Signal perdu",
+        "Déconnexion",
+        "Observe la jauge. Une esquive offre plus de temps. La parade renvoie 4 dégâts.",
+        [
+          [
+            "Reprendre le duel",
+            () => {
+              this.health = this.startHP;
+              this.begin();
+              this.resume();
+            },
+          ],
+        ],
+      );
+      return;
+    }
+    if (d.phase === "won") {
+      this.sound.weakChime();
+      this.duel = undefined;
+      this.mode(false);
+      this.stage++;
+      this.health = Math.min(100, this.health + 15);
+      if (this.life) this.spawn();
+      else this.enemy.root.visible = false;
+      this.message("Liaison rompue");
+      return;
+    }
+    const aim = d.phase === "aim",
+      def = d.phase === "defend";
+    const labels = aim
+      ? ["Frapper au bon moment"]
+      : def
+        ? ["Esquiver", "Parer"]
+        : d.phase === "choice"
+          ? [
+              "Lame  +2 PA",
+              "Genesis  −3",
+              "Soin  −2",
+              "Bouclier  −1",
+              d.sync === 3
+                ? "ALMA · Rupture + tour bonus"
+                : "ALMA  " + d.sync + "/3",
+            ]
+          : [];
+    get("duel-commands")
+      .querySelectorAll("button")
+      .forEach((b, i) => {
+        b.hidden = !labels[i];
+        b.disabled =
+          (d.phase === "choice" &&
+            (i === 4 ? d.sync < 3 : d.ap < [0, 3, 2, 1][i])) ||
+          (def && d.locked);
+        const label = labels[i] || "";
+        if (b.textContent !== label) b.textContent = label;
+      });
+    const meter = get("duel-meter");
+    meter.hidden = !def && !aim;
+    meter.style.setProperty(
+      "--start",
+      aim ? "64%" : Math.max(0, 100 - 23 / d.duration) + "%",
+    );
+    meter.style.setProperty("--end", aim ? "86%" : "100%");
+    meter.style.setProperty("--cursor", d.progress * 100 + "%");
+    write(
+      "tide-cue",
+      aim
+        ? "Frappe dans la zone or"
+        : def
+          ? d.locked
+            ? "Trop tôt !"
+            : d.remaining <= 0.23
+              ? "Pare !"
+              : d.remaining <= 0.49
+                ? "Esquive !"
+                : "Frappe " + (d.beat + 1) + "/" + d.strikes
+          : d.phase === "feedback"
+            ? d.note
+            : "À toi · " + d.ap + " / 6 PA",
+    );
+    write(
+      "tide-status",
+      d.hp +
+        " PV · " +
+        (this.boss ? "Boss · " : "") +
+        this.cfg.foes[this.stage] +
+        " · " +
+        d.life +
+        " PV",
+    );
+    this.sidestep = Math.max(0, this.sidestep - dt);
+    this.hero.root.position.x =
+      -Math.sin((Math.PI * this.sidestep) / 0.45) * 1.25;
+    this.swing = Math.max(0, this.swing - dt);
+    this.impact = Math.max(0, this.impact - dt);
+    const arc = Math.sin((Math.PI * this.swing) / 0.38);
+    this.hero.root.position.z = this.pos.z - arc * 2.35;
+    this.hero.updateAnim(dt, this.time, 0, arc, def, false, 0, false);
+    this.enemy.body.position.z = def
+      ? -0.5 * d.progress
+      : this.impact * 8 - arc * 0.32;
+    this.enemy.body.rotation.x = def ? -0.35 * d.progress : 0;
+    this.enemy.ring.visible = def;
+    this.enemy.ring.scale.setScalar(1 + 2.45 * d.progress);
+    this.enemy.ring.material.color.setHex(
+      d.remaining <= 0.23 ? 0xffdc66 : 0xff4564,
+    );
+    this.camera.position.set(
+      2.1 - arc * 0.48,
+      2.4 - arc * 0.24,
+      this.pos.z + 4.4,
+    );
+    this.camera.lookAt(0, 1.22, this.pos.z - 1.6);
   }
   private message(text: string) {
     this.hint = text;
     this.hintTime = 0.72;
   }
-  private damage(points: number) {
-    this.life = Math.max(0, this.life - points);
-    if (points > 1) this.recovery = 0.48;
-    if (!this.life) {
-      this.wind = 0;
-      this.stage++;
-      this.health = Math.min(100, this.health + 15);
-      this.sound.weakChime();
-      this.message("Sceau brisé");
-      if (this.stage < 3) this.spawn();
-      else this.enemy.root.visible = false;
-    }
-  }
   key(code: string, repeat: boolean) {
     if (!this.playing || repeat) return;
-    if (code === "Escape") this.pause();
-    else if (shortcuts[code]) this.act(shortcuts[code]);
+    if (code === "Escape") {
+      this.pause();
+      return;
+    }
+    if (this.duel) {
+      if (/^Digit[1-5]$/.test(code)) this.order(Number(code.slice(-1)) - 1);
+      else if (code === "KeyF" && this.duel.phase === "defend") this.order(1);
+      else if (code === "KeyJ" || code === "Space") this.order(0);
+    } else if (shortcuts[code]) this.act(shortcuts[code]);
   }
   private act(a: Action) {
-    if (!this.playing) return;
+    if (!this.playing || this.duel) return;
     if (a === "jump" && this.pos.y === 0 && !this.velocity.y) {
       this.velocity.y = 9;
       this.sound.uiClick();
@@ -336,93 +521,22 @@ export class Story {
       this.dashCD = 0.82;
       this.sound.slash(false);
     }
-    if (a === "parry" && !this.cooldown && !this.dash) {
-      this.guard = parryTime;
-      this.cooldown = 0.78;
-      this.sound.uiClick();
-    }
-    if (a === "hit" && !this.strike && !this.guard) {
-      this.strike = 0.39;
-      this.sound.slash(false);
-      const e = this.enemy.root.position;
-      if (this.life && Math.hypot(e.x - this.pos.x, e.z - this.pos.z) < 2.95) {
-        this.face = Math.atan2(e.x - this.pos.x, e.z - this.pos.z);
-        this.damage(1);
-      } else this.message("Approche-toi pour frapper");
-    }
-  }
-  private hunt(dt: number) {
-    const { root, body, ring } = this.enemy;
-    const dx = this.pos.x - root.position.x,
-      dz = this.pos.z - root.position.z,
-      d = Math.hypot(dx, dz);
-    root.rotation.y = Math.atan2(dx, dz);
-    body.position.y = 0.14 + Math.sin(this.time * 4) * 0.1;
-    body.position.z = this.wind ? -0.35 : this.recovery * 0.85;
-    body.rotation.x = this.wind
-      ? -0.28 * Math.min(1, this.wind * 3)
-      : this.recovery * 0.26;
-    if (this.wind > 0) {
-      this.wind = Math.max(0, this.wind - dt);
-      ring.visible = this.wind > 0;
-      ring.scale.setScalar(3.1);
-      ring.material.color.setHex(this.wind <= parryTime ? 0xffef63 : 0xff3838);
-      if (!this.wind) {
-        this.recovery = 1.05;
-        const oldStage = this.stage;
-        const result = resolveImpact(d, this.pos.y, this.dash, this.guard);
-        if (result === "counter") {
-          this.sound.ruptureBoom();
-          this.damage(3);
-          if (this.life) this.message("Contre parfait · −3");
-        } else if (result === "hit") {
-          this.health = Math.max(0, this.health - 20);
-          this.sound.hitPlayer();
-          this.message("Touché · −20 PV");
-          if (!this.health)
-            this.panel(
-              "La marée remonte",
-              "La rive s’éloigne",
-              "Attends le signal « Pare ! » avant l’impact. Une parade réussie renvoie trois points de dégâts.",
-              [["Réessayer ce chapitre", () => this.load()]],
-            );
-        } else this.message("Esquive !");
-        // The last cathedral guardian strikes twice. Reward a successful first parry.
-        if (
-          this.path.length === 2 &&
-          this.stage === 2 &&
-          this.stage === oldStage &&
-          this.playing
-        ) {
-          this.followUp = !this.followUp;
-          if (this.followUp) {
-            this.wind = 0.62;
-            if (result === "counter") this.cooldown = 0;
-          }
-        }
-      }
-    } else if (!this.recovery) {
-      if (d < 2.2)
-        this.wind = [0.96, 1.24, 0.75][this.path.length] + this.stage * 0.065;
-      else if (d < 9) {
-        const step = (dt * (2.15 + this.path.length * 0.52)) / d;
-        root.position.x += dx * step;
-        root.position.z += dz * step;
-      }
-    }
   }
   frame(dt: number, x: number, z: number) {
     if (!this.world || !this.playing) return;
     this.time += dt;
-    for (const k of [
-      "guard",
-      "cooldown",
-      "strike",
-      "dash",
-      "dashCD",
-      "recovery",
-      "hintTime",
-    ] as const)
+    const cam = this.camera,
+      aspect = innerWidth / innerHeight;
+    if (cam.aspect !== aspect) {
+      cam.aspect = aspect;
+      cam.fov = aspect < 0.8 ? 68 : 54;
+      cam.updateProjectionMatrix();
+    }
+    if (this.duel) {
+      this.battle(dt);
+      return;
+    }
+    for (const k of ["dash", "dashCD", "hintTime"] as const)
       this[k] = Math.max(0, this[k] - dt);
     const p = this.pos,
       v = this.velocity,
@@ -449,7 +563,7 @@ export class Story {
     p.y = Math.max(0, p.y + (v.y - 13 * dt) * dt);
     v.y = p.y ? v.y - 26 * dt : 0;
     const speed = Math.hypot(v.x, v.z);
-    if (speed > 0.14 && !this.dash && !this.strike) {
+    if (speed > 0.14 && !this.dash) {
       const angle = Math.atan2(v.x, v.z) - this.face;
       this.face += Math.atan2(Math.sin(angle), Math.cos(angle)) * blend;
     }
@@ -466,70 +580,57 @@ export class Story {
       this.relics++;
       this.sound.terminalSync();
       this.health = Math.min(100, this.health + 20);
-      this.message("Éclat de mémoire · " + this.relics + "/3");
+      this.message("Fragment · " + this.relics + "/" + this.cfg.foes.length);
     }
-    if (this.life) this.hunt(dt);
-    else if (p.z <= -20 && Math.abs(p.x) < 2.8) {
+    if (this.life) {
+      this.enemy.body.position.y = 0.1 + 0.09 * Math.sin(this.time * 3);
+      if (p.z < this.enemyZ + 3.2) {
+        this.begin();
+        this.battle(0);
+        return;
+      }
+    } else if (p.z <= -20 && Math.abs(p.x) < 2.8) {
       this.decide();
       return;
     }
     this.hero.root.position.copy(p);
     this.hero.root.rotation.y = this.face;
-    this.hero.auraRing.position.y = 0.065 - p.y;
     this.hero.updateAnim(
       dt,
       this.time,
       speed,
-      this.strike ? 1 - this.strike / 0.39 : 0,
-      !!this.guard,
+      0,
+      false,
       !!this.dash,
       0,
       p.y > 0.06,
     );
-    const cam = this.camera,
-      aspect = innerWidth / innerHeight;
-    if (cam.aspect !== aspect) {
-      cam.aspect = aspect;
-      cam.fov = aspect < 0.8 ? 68 : 54;
-      cam.updateProjectionMatrix();
-    }
     cam.position.set(p.x * 0.86, 4.85 + p.y * 0.16, p.z + 6.6);
     cam.lookAt(p.x * 0.86, 1.12 + p.y * 0.18, p.z - 2.1);
     this.world.sky.position.copy(cam.position);
     this.world.dust.position.y = Math.sin(this.time * 0.72) * 0.44;
-    const urgent = this.wind > 0 && this.wind <= parryTime;
-    const cue = get("tide-cue");
-    cue.classList.toggle("urgent", urgent);
     write(
       "tide-cue",
-      urgent
-        ? "Pare !"
-        : this.wind
-          ? this.followUp
-            ? "Deuxième frappe !"
-            : "Attaque imminente…"
-          : this.hintTime
-            ? this.hint
-            : !this.life
-              ? "Rejoins le cœur de la rosace"
-              : this.pos.distanceTo(this.enemy.root.position) < 3
-                ? "Frappe ou attends le contre"
-                : relic.visible && Math.abs(p.z - relic.position.z) < 3
-                  ? relic.position.x < p.x
-                    ? "← Éclat de mémoire"
-                    : "Éclat de mémoire →"
-                  : "Avance vers le gardien ↑",
+      this.hintTime
+        ? this.hint
+        : !this.life
+          ? "Rejoins le portail ↑"
+          : relic.visible && Math.abs(p.z - relic.position.z) < 2.8
+            ? relic.position.x < p.x
+              ? "← Fragment"
+              : "Fragment →"
+            : "Avance ↑",
     );
     write(
       "tide-status",
       this.health +
-        " PV  ·  " +
+        " PV · " +
         this.stage +
-        "/3 sceaux" +
-        (this.life ? "  ·  Gardien " + this.life + " PV" : ""),
+        "/" +
+        this.cfg.foes.length +
+        " · " +
+        (this.cfg.foes[this.stage] || "Zone libérée"),
     );
-    get("tide-parry").classList.toggle("urgent", urgent);
-    get("tide-parry").classList.toggle("spent", !!this.cooldown && !this.guard);
     get("tide-dash").classList.toggle("spent", !!this.dashCD);
   }
   render(renderer: T.WebGLRenderer) {

@@ -248,3 +248,117 @@ body[data-mode="story"] #top-bar {
     border-radius: 8px;
   }
 }
+#btn-story,
+#tide-dialog #tide-choices button:first-child {
+  background: #68efdb;
+  color: #092738;
+  border: 0;
+}
+#tide-dialog {
+  background: #0b2435;
+  border: 1px solid #6be7dc;
+  border-radius: 4px 24px;
+}
+#tide-dialog[data-intro="true"]::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: clamp(85px, 21dvh, 185px);
+  background: url("../../public/assets/art/origin.webp") center 38% / cover;
+  border-bottom: 3px solid #ff7b51;
+  margin-bottom: 12px;
+}
+#tide-dialog #tide-tag,
+#tide-hud #tide-name {
+  color: #71fbe2;
+}
+#tide-hud .tide-top {
+  border-left-color: #71fbe2;
+}
+#duel-panel,
+.battle .tide-actions {
+  display: none;
+}
+.battle #duel-panel {
+  display: block;
+  position: fixed;
+  bottom: var(--safe-bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(490px, 90vw);
+  z-index: 36;
+}
+#duel-commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: center;
+}
+#duel-commands button {
+  flex: 1 0 42%;
+  background: #0c2438ed;
+  color: #baffed;
+  border: 1px solid #5affdd;
+  border-radius: 4px 14px;
+  font-size: 16px;
+  touch-action: none;
+}
+#duel-commands button:disabled {
+  opacity: 0.55;
+}
+#duel-commands button:active {
+  background: #106166;
+}
+#duel-meter {
+  position: relative;
+  background: linear-gradient(
+    to right,
+    #10263b 0 var(--start),
+    #ffc555 var(--start) var(--end),
+    #10263b var(--end)
+  );
+  height: 18px;
+  border: 2px solid #fff9;
+  border-radius: 7px;
+  margin: 12px 0;
+}
+#duel-meter:after {
+  content: "";
+  position: absolute;
+  left: var(--cursor);
+  top: -5px;
+  height: 24px;
+  width: 5px;
+  background: white;
+  box-shadow: 0 0 5px #000;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #tide-dialog[data-intro="true"]::before {
+    display: none;
+  }
+  #duel-commands button {
+    flex-basis: 19%;
+    font-size: 14px;
+  }
+  #duel-meter {
+    margin: 6px 0;
+  }
+}
+#duel-commands button:last-child {
+  min-height: 44px;
+  background: #1a5667;
+  color: #9effee;
+}
+#duel-commands button:last-child:disabled {
+  opacity: 0.9;
+  background: #152039;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #duel-commands button {
+    flex-basis: 16%;
+    font-size: 13px;
+  }
+  #duel-commands button:last-child {
+    font-size: 12px;
+  }
+}

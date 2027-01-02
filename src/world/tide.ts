@@ -88,9 +88,10 @@ export function wildflowers(parent: T.Object3D, beds: number[][]) {
   }
 }
 
-export function coastline(level: number) {
+export function coastline(zone: number) {
+  const level = [0, 1, 2, 1, 0, 1][zone];
   const scene = new T.Scene(),
-    cfg = chapters[level],
+    cfg = chapters[zone],
     rand = random(1996 + level);
   scene.fog = new T.FogExp2(cfg.fog, 0.026);
   scene.background = new T.Color(cfg.sky);
@@ -219,26 +220,43 @@ export function coastline(level: number) {
       x = sign * (5.6 + rand() * 5),
       z = 16 - i * 0.88,
       h = 5 + rand() * 9;
-    if (level === 0) {
-      beam(0x513b36, x, h * 0.4 - 1, z, 0.4, h + 0.8, 0.4, -sign * 0.07);
-      for (let j = 0; j < 10; j++) {
-        const r = (1 - j * 0.07) * (1.55 + rand());
-        spire(
-          [0x154d47, 0x2a6755, 0x48835a][j % 3],
-          x + rand() * 0.6,
-          h * (0.42 + j * 0.06),
+    if (zone === 0) {
+      const size = 2 + Math.max(0, -z) * 0.34;
+      if (z < 0) {
+        beam(0x152840, x, -1 + size * 0.5, z, 1.35, size, 1);
+        glow(
+          cfg.color,
+          x - sign * 0.7,
+          size * 0.5,
           z,
-          r,
-          2.8,
-          r,
-          rand() * 0.18,
-          rand() * 6,
+          0.04,
+          size * 0.83,
+          0.065,
         );
+        spire(0x294768, x, size, z, 1.2, 3, 1.2);
       }
-      if (i % 3 === 0) {
-        beam(0x30222b, x - sign, 3, z, 0.025, 3, 0.025);
-        glow(0xffd675, x - sign, 1.65, z, 0.24, 0.53, 0.24);
+    } else if (zone === 4) {
+      spire(0xd07838, x, 1, z, 3, h * 0.75, 3);
+    } else if (zone === 3) {
+      beam(0x191733, x, h * 0.62, z, 2, h * 1.6, 1.5);
+      for (let j = 0; j < 10; j++)
+        glow(
+          j % 2 ? 0x62dbff : 0xff3873,
+          x - sign * 1.02,
+          j * 1.23,
+          z,
+          0.04,
+          0.32,
+          1,
+        );
+      if (i % 6 === 0) beam(0x282442, 0, h + 6, z, 13, 3, 2);
+    } else if (zone === 5) {
+      beam(0xded1ae, sign * 6, 3, z, 1, 7, 1);
+      if (i % 4 < 2) {
+        beam(0xffe6be, sign * 5.25, 3, z, 0.52, 6, 0.56);
+        glow(0xffbc53, sign * 5.25, 5.75, z, 1, 0.14, 1);
       }
+      beam(0x841d32, 0, 0.013, z, 3.8, 0.01, 0.95);
     } else if (level === 1) {
       beam(0x442743, x, h * 0.45 - 1, z, 1.7, h, 1.8);
       for (let j = 0; j < 12; j++)
@@ -321,37 +339,48 @@ export function coastline(level: number) {
     );
   }
   for (const r of [2.4, 3.3, 3.5]) rim(cfg.color, 0, 3, -23, r, r, r);
-  if (level === 0) {
-    const beds = [];
-    for (let i = 0; i < 16; i++)
-      beds.push([(i % 2 ? 1 : -1) * 4.85, 0.02, 11 - i * 2.2]);
-    wildflowers(scene, beds);
-  } else if (level === 1) {
-    // Suspended bronze escapements form an avenue of clock faces.
-    for (let i = 0; i < 5; i++) {
-      const z = 5 - i * 6;
-      for (const side of [-1, 1]) {
-        const x = side * 4.85;
-        rim(0xffcc79, x, 4, z, 1.95, 1.95, 1);
-        rim(0xcb763a, x, 4, z, 1.78, 1.78, 1);
-        for (let j = 0; j < 24; j++) {
-          const a = (j * Math.PI) / 12;
-          beam(
-            0xf6c783,
-            x + 1.57 * Math.sin(a),
-            4 + 1.57 * Math.cos(a),
-            z,
-            0.065,
-            j % 2 ? 0.13 : 0.31,
-            0.08,
-            -a,
-          );
-        }
-        beam(0xffd18e, x - 0.44, 4.44, z, 0.12, 1.25, 0.1, 0.79);
-        beam(0xffd18e, x, 3.35, z, 0.12, 1.3, 0.1);
-      }
+  if (zone === 0) {
+    for (let i = 0; i < 34; i++) {
+      const r = 6 - i * 0.115;
+      beam(0x183250, 0, i * 0.53, -30, r * 2, 0.48, r * 2, 0, i * 0.09);
+      glow(cfg.color, 0, i * 0.53 + 0.25, -30, r * 2, 0.05, r * 2, 0, i * 0.09);
     }
-  } else {
+    for (const side of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const x = side * (8 + i * 4);
+        beam(0xf4e4cc, x, 1.4, 6, 3, 3, 4);
+        spire(0xd95c41, x, 3.7, 6, 2.4, 2, 2.4);
+      }
+  } else if (zone === 1 || zone === 4) {
+    const pyramid = new T.Mesh(
+      new T.ConeGeometry(13, 11, 4),
+      new T.MeshStandardMaterial({
+        color: zone === 1 ? 0x87dedc : 0xedb460,
+        transparent: true,
+        opacity: 0.74,
+      }),
+    );
+    pyramid.position.set(0, 5, -30);
+    pyramid.rotation.y = Math.PI / 4;
+    scene.add(pyramid);
+    for (let i = 0; i < 15; i++) {
+      const y = i * 0.7,
+        r = 9 * (1 - y / 11);
+      for (const side of [-1, 1])
+        glow(cfg.color, 0, y, -30 + side * r, 2 * r, 0.045, 0.06);
+    }
+  } else if (zone === 5) {
+    for (let i = -6; i <= 6; i++) {
+      beam(0xd7b98b, i * 1.55, 3.8, -28, 1.48, 8, 2);
+      for (let j = 0; j < 3; j++)
+        glow(0xffce68, i * 1.55, 1.2 + j * 2.6, -26.96, 0.79, 1.7, 0.1);
+    }
+    beam(0x20243a, 0, 8, -28, 22, 1.4, 3);
+    beam(0xffe7c2, 0, 10, -28, 0.08, 4, 0.08);
+    [0x234bb9, 0xffffff, 0xd22943].forEach((c, i) =>
+      beam(c, 0.42 + 0.78 * i, 11, -28, 0.78, 1.4, 0.1),
+    );
+  } else if (zone === 2) {
     const glass = batch(scene, new T.OctahedronGeometry(1), 260, true);
     for (let i = 0; i < 12; i++) {
       for (const side of [-1, 1])
@@ -426,7 +455,7 @@ export function coastline(level: number) {
   return { scene, dust, sky, relic, shade };
 }
 
-export function sentinel(scene: T.Scene, level: number) {
+export function sentinel(scene: T.Scene, level: number, name: string) {
   const body = new T.Group(),
     root = new T.Group();
   scene.add(root);
@@ -434,52 +463,116 @@ export function sentinel(scene: T.Scene, level: number) {
   const shell = batch(body, new T.IcosahedronGeometry(1, 1), 30);
   const horn = batch(body, new T.ConeGeometry(1, 1, 7), 48);
   const fire = batch(body, new T.SphereGeometry(1, 8, 6), 12, true);
-  const color = [0x523143, 0x38243e, 0x252955][level];
-  shell(color, 0, 0.92, 0, 0.67, 0.67, 0.67);
-  shell(0xe4ccab, 0, 1.22, 0.44, 0.49, 0.5, 0.3);
-  shell(0x261835, 0, 1.29, 0.68, 0.44, 0.22, 0.11);
-  for (const side of [-1, 1]) {
-    fire(0xff4a34, 0.175 * side, 1.3, 0.79, 0.103, 0.057, 0.055, side * 0.33);
-    horn(0xffe6be, side * 0.39, 1.86, 0.34, 0.125, 0.79, 0.12, -side * 0.41);
-    for (let i = 0; i < 6; i++)
-      horn(
-        i % 2 ? color : 0x835568,
-        side * (0.66 + i * 0.14),
-        1.24 + i * 0.1,
-        0,
-        0.19,
-        0.95 + i * 0.09,
-        0.3,
-        -side * (0.24 + i * 0.13),
-      );
-    for (let i = 0; i < 3; i++)
-      horn(
-        color,
-        side * (0.48 + i * 0.13),
-        0.58,
-        0.22 - i * 0.22,
-        0.16,
-        1,
-        0.15,
-        Math.PI + side * 0.4,
-      );
-  }
-  if (level === 1) {
-    const halo = batch(body, new T.TorusGeometry(0.98, 0.04, 5, 36), 2, true);
-    halo(0xffb346, 0, 1.44, -0.45, 1, 1, 1);
-    halo(0xffd39e, 0, 1.44, -0.45, 0.87, 0.87, 1);
-  } else if (level === 2) {
-    for (let i = -3; i <= 3; i++)
-      horn(
-        0x67cdef,
-        i * 0.2,
-        1.96,
-        0,
-        0.13,
-        1.4 - Math.abs(i) * 0.27,
-        0.14,
-        -i * 0.18,
-      );
+  const color = [0x523143, 0x38243e, 0x252955][level % 3];
+  const metal = batch(body, new T.BoxGeometry(), 36);
+  if (
+    /implanté|Valcourt|Préfet|Scaphandrier|Conservatrice|Ronin|Architecte/.test(
+      name,
+    )
+  ) {
+    const chief = name.includes("Valcourt");
+    shell(0xe4ae8c, 0, 1.66, 0, 0.21, 0.26, 0.22);
+    shell(chief ? 0x80776d : 0x221631, 0, 1.82, -0.04, 0.23, 0.17, 0.23);
+    metal(0x172535, 0, 1.05, 0, 0.58, 0.77, 0.39);
+    metal(chief ? 0xe53940 : 0x00eeff, 0, 1.18, 0.21, 0.09, 0.46, 0.04);
+    fire(0xff233a, 0.21, 1.67, 0.09, 0.06, 0.065, 0.09);
+    for (const side of [-1, 1]) {
+      metal(0x252840, side * 0.16, 0.34, 0, 0.22, 0.71, 0.24);
+      metal(0x35425a, side * 0.42, 1.09, 0, 0.24, 0.68, 0.26, side * 0.24);
+      metal(0xe2af55, side * 0.36, 1.44, 0, 0.32, 0.11, 0.34);
+      fire(0xff3322, side * 0.082, 1.69, 0.2, 0.04, 0.024, 0.022);
+    }
+    if (chief)
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        metal(
+          0xe1b360,
+          Math.cos(a) * 1.1,
+          1.3 + Math.sin(a),
+          -0.46,
+          0.14,
+          0.65,
+          0.14,
+          a - 1.57,
+        );
+      }
+  } else if (/Drone|Patrouilleur|Veilleur|Garde|Copiste|Régisseur/.test(name)) {
+    metal(0x495b6d, 0, 1, 0, 1.18, 0.64, 0.65);
+    metal(0x112131, 0, 1, 0.35, 0.9, 0.42, 0.12);
+    fire(0xff4422, 0, 1, 0.45, 0.28, 0.08, 0.08);
+    for (const side of [-1, 1]) {
+      metal(0xdac297, side * 0.9, 1.17, 0, 0.63, 0.24, 0.51, side * 0.32);
+      metal(0x28374c, side * 0.63, 0.68, 0, 0.22, 0.44, 0.74);
+      fire(0xff6441, side * 0.63, 0.45, 0, 0.09, 0.22, 0.14);
+    }
+  } else {
+    shell(color, 0, 0.92, 0, 0.67, 0.67, 0.67);
+    shell(0xe4ccab, 0, 1.22, 0.44, 0.49, 0.5, 0.3);
+    shell(0x261835, 0, 1.29, 0.68, 0.44, 0.22, 0.11);
+    for (const side of [-1, 1]) {
+      fire(0xff4a34, 0.175 * side, 1.3, 0.79, 0.103, 0.057, 0.055, side * 0.33);
+      horn(0xffe6be, side * 0.39, 1.86, 0.34, 0.125, 0.79, 0.12, -side * 0.41);
+      for (let i = 0; i < 6; i++)
+        horn(
+          i % 2 ? color : 0x835568,
+          side * (0.66 + i * 0.14),
+          1.24 + i * 0.1,
+          0,
+          0.19,
+          0.95 + i * 0.09,
+          0.3,
+          -side * (0.24 + i * 0.13),
+        );
+      for (let i = 0; i < 3; i++)
+        horn(
+          color,
+          side * (0.48 + i * 0.13),
+          0.58,
+          0.22 - i * 0.22,
+          0.16,
+          1,
+          0.15,
+          Math.PI + side * 0.4,
+        );
+    }
+    if (level === 1) {
+      const halo = batch(body, new T.TorusGeometry(0.98, 0.04, 5, 36), 2, true);
+      halo(0xffb346, 0, 1.44, -0.45, 1, 1, 1);
+      halo(0xffd39e, 0, 1.44, -0.45, 0.87, 0.87, 1);
+    } else if (level === 2) {
+      for (let i = -3; i <= 3; i++)
+        horn(
+          0x67cdef,
+          i * 0.2,
+          1.96,
+          0,
+          0.13,
+          1.4 - Math.abs(i) * 0.27,
+          0.14,
+          -i * 0.18,
+        );
+    }
+    if (name === "Léviathan de verre")
+      for (let i = 0; i < 10; i++) {
+        shell(
+          0x24bccc,
+          Math.sin(i * 0.62) * 0.72,
+          1 + i * 0.25,
+          -0.6 - i * 0.24,
+          0.49,
+          0.5,
+          0.5,
+        );
+        horn(
+          0xffcf84,
+          Math.sin(i * 0.62) * 0.72,
+          1.5 + i * 0.25,
+          -0.6 - i * 0.24,
+          0.14,
+          0.65,
+          0.14,
+        );
+      }
   }
   const ring = new T.Mesh(
     new T.RingGeometry(0.96, 1, 64),
@@ -497,7 +590,7 @@ export function sentinel(scene: T.Scene, level: number) {
   return { body, root, ring };
 }
 
-export function releaseWorld(scene: T.Scene) {
+export function releaseWorld(scene: T.Object3D) {
   scene.traverse((obj) => {
     if (obj instanceof T.InstancedMesh) obj.dispose();
     if (obj instanceof T.Mesh || obj instanceof T.Points) {
