@@ -493,9 +493,16 @@ export class Story {
       d.remaining <= 0.23 ? 0xffdc66 : 0xff4564,
     );
     const arm = this.enemy.anchorArm;
-    if (arm.parent) this.enemy.body.position.y = 0;
     const windup = def ? T.MathUtils.smoothstep(d.progress, 0, 0.66) : 0;
     const strike = def ? T.MathUtils.smoothstep(d.progress, 0.76, 1) : 0;
+    if (this.enemy.animate) {
+      this.enemy.body.position.y = 0;
+      this.enemy.body.rotation.x = 0;
+      this.enemy.body.position.z = def
+        ? -0.22 * windup + 1.22 * strike
+        : this.impact * 4 - arc * 0.32;
+      this.enemy.animate(this.time, def ? d.progress : 0);
+    }
     arm.rotation.x = T.MathUtils.damp(
       arm.rotation.x,
       -0.35 * windup + 1.96 * strike,
@@ -507,7 +514,9 @@ export class Story {
       2.4 - arc * 0.24,
       this.pos.z + 4.4,
     );
-    if (arm.parent && this.camera.aspect > 1.2) {
+    if (this.enemy.animate && !arm.parent && this.camera.aspect > 1.2) {
+      this.camera.position.set(3.55 - arc * 0.42, 1.66, this.pos.z + 3.1);
+    } else if (arm.parent && this.camera.aspect > 1.2) {
       this.camera.position.set(4.3, 1.65, this.pos.z + 4.3);
     }
     this.camera.lookAt(0, arm.parent ? 1.98 : 1.22, this.pos.z - 1.6);
@@ -602,7 +611,8 @@ export class Story {
       this.message("Fragment · " + this.relics + "/" + this.cfg.foes.length);
     }
     if (this.life) {
-      this.enemy.body.position.y = 0.1 + 0.09 * Math.sin(this.time * 3);
+      if (this.enemy.animate) this.enemy.animate(this.time, 0);
+      else this.enemy.body.position.y = 0.1 + 0.09 * Math.sin(this.time * 3);
       if (p.z < this.enemyZ + 3.2) {
         this.begin();
         this.battle(0);

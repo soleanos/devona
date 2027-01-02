@@ -1,3 +1,4 @@
+import { abyss } from "./abyss";
 import * as T from "three";
 import { chapters } from "../game/tide";
 import { eco } from "./realism";
@@ -520,164 +521,126 @@ export function sentinel(scene: T.Scene, level: number, name: string) {
     root = new T.Group();
   scene.add(root);
   root.add(body);
-  const shell = batch(body, new T.IcosahedronGeometry(1, 1), 30);
-  const horn = batch(body, new T.ConeGeometry(1, 1, 7), 48);
-  const fire = batch(body, new T.SphereGeometry(1, 8, 6), 12, true);
-  const color = [0x523143, 0x38243e, 0x252955][level % 3];
-  const metal = batch(body, new T.BoxGeometry(), 36);
   const anchorArm = new T.Group();
-  if (name === "Le Scaphandrier") {
-    const copper = 0xad6032,
-      patina = 0x28615e,
-      iron = 0x172636;
-    const plate = batch(body, new T.SphereGeometry(1, 24, 16), 26);
-    const hoop = batch(body, new T.TorusGeometry(1, 0.105, 8, 36), 12);
-    plate(iron, 0, 1.36, 0, 0.68, 0.78, 0.5);
-    plate(patina, 0, 1.58, 0.15, 0.65, 0.49, 0.45);
-    plate(copper, 0, 2.17, 0, 0.53, 0.53, 0.51);
-    hoop(iron, 0, 2.19, 0.39, 0.39, 0.39, 0.39);
-    hoop(copper, 0, 2.19, 0.44, 0.33, 0.33, 0.33);
-    fire(0xff7616, 0, 2.19, 0.46, 0.31, 0.31, 0.09);
-    for (let i = -1; i <= 1; i++)
-      metal(iron, i * 0.15, 2.19, 0.55, 0.026, 0.55, 0.03);
-    for (const s of [-1, 1]) {
-      plate(copper, s * 0.65, 1.71, 0, 0.37, 0.36, 0.38);
-      plate(iron, s * 0.34, 0.57, 0, 0.27, 0.54, 0.29);
-      plate(patina, s * 0.34, 0.2, 0.1, 0.32, 0.21, 0.45);
-      plate(copper, s * 0.34, 0.58, 0.21, 0.24, 0.26, 0.14);
-      for (let i = 0; i < 5; i++)
-        horn(
-          iron,
-          s * (0.42 + 0.12 * i),
-          1.98,
-          -0.25,
-          0.115,
-          0.9 - i * 0.08,
-          0.14,
-          -s * (0.22 + 0.16 * i),
-        );
-    }
-    plate(iron, -0.82, 1.27, 0.12, 0.23, 0.47, 0.24, -0.25);
-    plate(copper, -0.91, 0.96, 0.26, 0.25, 0.3, 0.28);
-    body.add(anchorArm);
-    anchorArm.position.set(0.69, 1.7, 0);
-    anchorArm.rotation.z = -0.63;
-    const weapon = batch(anchorArm, new T.BoxGeometry(), 8);
-    const glove = batch(anchorArm, new T.SphereGeometry(1, 16, 12), 3);
-    glove(iron, 0.21, 0, 0.32, 0.24, 0.25, 0.49, 0, 0.55);
-    glove(copper, 0.36, 0, 0.68, 0.26, 0.27, 0.26);
-    weapon(iron, 0.36, 0.42, 0.68, 0.12, 1.6, 0.12);
-    weapon(copper, 0.36, -0.22, 0.68, 0.7, 0.08, 0.08);
-    for (const s of [-1, 1]) {
-      weapon(iron, 0.36 + s * 0.26, 1.09, 0.68, 0.65, 0.15, 0.16, -s * 0.45);
-      weapon(patina, 0.36 + s * 0.53, 0.83, 0.68, 0.16, 0.38, 0.16, -s * 0.38);
-    }
-  } else if (
-    /implanté|Valcourt|Préfet|Conservatrice|Ronin|Architecte/.test(name)
-  ) {
-    const chief = name.includes("Valcourt");
-    shell(0xe4ae8c, 0, 1.66, 0, 0.21, 0.26, 0.22);
-    shell(chief ? 0x80776d : 0x221631, 0, 1.82, -0.04, 0.23, 0.17, 0.23);
-    metal(0x172535, 0, 1.05, 0, 0.58, 0.77, 0.39);
-    metal(chief ? 0xe53940 : 0x00eeff, 0, 1.18, 0.21, 0.09, 0.46, 0.04);
-    fire(0xff233a, 0.21, 1.67, 0.09, 0.06, 0.065, 0.09);
-    for (const side of [-1, 1]) {
-      metal(0x252840, side * 0.16, 0.34, 0, 0.22, 0.71, 0.24);
-      metal(0x35425a, side * 0.42, 1.09, 0, 0.24, 0.68, 0.26, side * 0.24);
-      metal(0xe2af55, side * 0.36, 1.44, 0, 0.32, 0.11, 0.34);
-      fire(0xff3322, side * 0.082, 1.69, 0.2, 0.04, 0.024, 0.022);
-    }
-    if (chief)
-      for (let i = 0; i < 12; i++) {
-        const a = (i * Math.PI) / 6;
-        metal(
-          0xe1b360,
-          Math.cos(a) * 1.1,
-          1.3 + Math.sin(a),
-          -0.46,
-          0.14,
-          0.65,
-          0.14,
-          a - 1.57,
-        );
+  const animate =
+    level === 0 && chapters[0].foes.includes(name)
+      ? abyss(body, name, anchorArm)
+      : undefined;
+  if (!animate) {
+    const shell = batch(body, new T.IcosahedronGeometry(1, 1), 30);
+    const horn = batch(body, new T.ConeGeometry(1, 1, 7), 48);
+    const fire = batch(body, new T.SphereGeometry(1, 8, 6), 12, true);
+    const color = [0x523143, 0x38243e, 0x252955][level % 3];
+    const metal = batch(body, new T.BoxGeometry(), 36);
+    if (/implanté|Valcourt|Préfet|Conservatrice|Ronin|Architecte/.test(name)) {
+      const chief = name.includes("Valcourt");
+      shell(0xe4ae8c, 0, 1.66, 0, 0.21, 0.26, 0.22);
+      shell(chief ? 0x80776d : 0x221631, 0, 1.82, -0.04, 0.23, 0.17, 0.23);
+      metal(0x172535, 0, 1.05, 0, 0.58, 0.77, 0.39);
+      metal(chief ? 0xe53940 : 0x00eeff, 0, 1.18, 0.21, 0.09, 0.46, 0.04);
+      fire(0xff233a, 0.21, 1.67, 0.09, 0.06, 0.065, 0.09);
+      for (const side of [-1, 1]) {
+        metal(0x252840, side * 0.16, 0.34, 0, 0.22, 0.71, 0.24);
+        metal(0x35425a, side * 0.42, 1.09, 0, 0.24, 0.68, 0.26, side * 0.24);
+        metal(0xe2af55, side * 0.36, 1.44, 0, 0.32, 0.11, 0.34);
+        fire(0xff3322, side * 0.082, 1.69, 0.2, 0.04, 0.024, 0.022);
       }
-  } else if (/Drone|Patrouilleur|Veilleur|Garde|Copiste|Régisseur/.test(name)) {
-    metal(0x495b6d, 0, 1, 0, 1.18, 0.64, 0.65);
-    metal(0x112131, 0, 1, 0.35, 0.9, 0.42, 0.12);
-    fire(0xff4422, 0, 1, 0.45, 0.28, 0.08, 0.08);
-    for (const side of [-1, 1]) {
-      metal(0xdac297, side * 0.9, 1.17, 0, 0.63, 0.24, 0.51, side * 0.32);
-      metal(0x28374c, side * 0.63, 0.68, 0, 0.22, 0.44, 0.74);
-      fire(0xff6441, side * 0.63, 0.45, 0, 0.09, 0.22, 0.14);
-    }
-  } else {
-    shell(color, 0, 0.92, 0, 0.67, 0.67, 0.67);
-    shell(0xe4ccab, 0, 1.22, 0.44, 0.49, 0.5, 0.3);
-    shell(0x261835, 0, 1.29, 0.68, 0.44, 0.22, 0.11);
-    for (const side of [-1, 1]) {
-      fire(0xff4a34, 0.175 * side, 1.3, 0.79, 0.103, 0.057, 0.055, side * 0.33);
-      horn(0xffe6be, side * 0.39, 1.86, 0.34, 0.125, 0.79, 0.12, -side * 0.41);
-      for (let i = 0; i < 6; i++)
-        horn(
-          i % 2 ? color : 0x835568,
-          side * (0.66 + i * 0.14),
-          1.24 + i * 0.1,
-          0,
-          0.19,
-          0.95 + i * 0.09,
-          0.3,
-          -side * (0.24 + i * 0.13),
-        );
-      for (let i = 0; i < 3; i++)
-        horn(
-          color,
-          side * (0.48 + i * 0.13),
-          0.58,
-          0.22 - i * 0.22,
-          0.16,
-          1,
-          0.15,
-          Math.PI + side * 0.4,
-        );
-    }
-    if (level === 1) {
-      const halo = batch(body, new T.TorusGeometry(0.98, 0.04, 5, 36), 2, true);
-      halo(0xffb346, 0, 1.44, -0.45, 1, 1, 1);
-      halo(0xffd39e, 0, 1.44, -0.45, 0.87, 0.87, 1);
-    } else if (level === 2) {
-      for (let i = -3; i <= 3; i++)
-        horn(
-          0x67cdef,
-          i * 0.2,
-          1.96,
-          0,
-          0.13,
-          1.4 - Math.abs(i) * 0.27,
-          0.14,
-          -i * 0.18,
-        );
-    }
-    if (name === "Léviathan de verre")
-      for (let i = 0; i < 10; i++) {
-        shell(
-          0x24bccc,
-          Math.sin(i * 0.62) * 0.72,
-          1 + i * 0.25,
-          -0.6 - i * 0.24,
-          0.49,
-          0.5,
-          0.5,
-        );
-        horn(
-          0xffcf84,
-          Math.sin(i * 0.62) * 0.72,
-          1.5 + i * 0.25,
-          -0.6 - i * 0.24,
-          0.14,
-          0.65,
-          0.14,
-        );
+      if (chief)
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6;
+          metal(
+            0xe1b360,
+            Math.cos(a) * 1.1,
+            1.3 + Math.sin(a),
+            -0.46,
+            0.14,
+            0.65,
+            0.14,
+            a - 1.57,
+          );
+        }
+    } else if (
+      /Drone|Patrouilleur|Veilleur|Garde|Copiste|Régisseur/.test(name)
+    ) {
+      metal(0x495b6d, 0, 1, 0, 1.18, 0.64, 0.65);
+      metal(0x112131, 0, 1, 0.35, 0.9, 0.42, 0.12);
+      fire(0xff4422, 0, 1, 0.45, 0.28, 0.08, 0.08);
+      for (const side of [-1, 1]) {
+        metal(0xdac297, side * 0.9, 1.17, 0, 0.63, 0.24, 0.51, side * 0.32);
+        metal(0x28374c, side * 0.63, 0.68, 0, 0.22, 0.44, 0.74);
+        fire(0xff6441, side * 0.63, 0.45, 0, 0.09, 0.22, 0.14);
       }
+    } else {
+      shell(color, 0, 0.92, 0, 0.67, 0.67, 0.67);
+      shell(0xe4ccab, 0, 1.22, 0.44, 0.49, 0.5, 0.3);
+      shell(0x261835, 0, 1.29, 0.68, 0.44, 0.22, 0.11);
+      for (const side of [-1, 1]) {
+        fire(
+          0xff4a34,
+          0.175 * side,
+          1.3,
+          0.79,
+          0.103,
+          0.057,
+          0.055,
+          side * 0.33,
+        );
+        horn(
+          0xffe6be,
+          side * 0.39,
+          1.86,
+          0.34,
+          0.125,
+          0.79,
+          0.12,
+          -side * 0.41,
+        );
+        for (let i = 0; i < 6; i++)
+          horn(
+            i % 2 ? color : 0x835568,
+            side * (0.66 + i * 0.14),
+            1.24 + i * 0.1,
+            0,
+            0.19,
+            0.95 + i * 0.09,
+            0.3,
+            -side * (0.24 + i * 0.13),
+          );
+        for (let i = 0; i < 3; i++)
+          horn(
+            color,
+            side * (0.48 + i * 0.13),
+            0.58,
+            0.22 - i * 0.22,
+            0.16,
+            1,
+            0.15,
+            Math.PI + side * 0.4,
+          );
+      }
+      if (level === 1) {
+        const halo = batch(
+          body,
+          new T.TorusGeometry(0.98, 0.04, 5, 36),
+          2,
+          true,
+        );
+        halo(0xffb346, 0, 1.44, -0.45, 1, 1, 1);
+        halo(0xffd39e, 0, 1.44, -0.45, 0.87, 0.87, 1);
+      } else if (level === 2) {
+        for (let i = -3; i <= 3; i++)
+          horn(
+            0x67cdef,
+            i * 0.2,
+            1.96,
+            0,
+            0.13,
+            1.4 - Math.abs(i) * 0.27,
+            0.14,
+            -i * 0.18,
+          );
+      }
+    }
   }
   const ring = new T.Mesh(
     new T.RingGeometry(0.96, 1, 64),
@@ -692,7 +655,26 @@ export function sentinel(scene: T.Scene, level: number, name: string) {
   ring.position.y = 0.065;
   ring.visible = false;
   root.add(ring);
-  return { body, root, ring, anchorArm };
+  if (animate) {
+    const shadow = new T.Mesh(
+      new T.CircleGeometry(1, 32),
+      new T.MeshBasicMaterial({
+        color: 0x101324,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.045;
+    shadow.scale.set(
+      name === "Drone de plage" ? 0.66 : 0.91,
+      anchorArm.parent ? 0.72 : 0.5,
+      1,
+    );
+    root.add(shadow);
+  }
+  return { body, root, ring, anchorArm, animate };
 }
 
 export function releaseWorld(scene: T.Object3D) {
