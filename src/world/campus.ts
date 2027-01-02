@@ -1,4 +1,5 @@
-import { high, sky, relief, ornament, polishedFloor, jade } from "./realism";
+import { galleries, paving, canopy } from "./gardens";
+import { high, eco, sky, relief, ornament, polishedFloor, jade } from "./realism";
 import * as THREE from "three";
 import {
   HeroConfig,
@@ -349,6 +350,11 @@ export class CampusWorld {
     trunk.position.y = 1.55;
     trunk.castShadow = true;
     tree.add(trunk);
+    if (!eco) {
+      canopy(tree, barkMat);
+      parent.add(tree);
+      return;
+    }
 
     const foliageMats = [
       new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }),
@@ -507,6 +513,10 @@ export class CampusWorld {
     floor.position.y = -0.5;
     floor.receiveShadow = true;
     g.add(floor);
+    if (!eco) {
+      galleries(g);
+      paving(g);
+    }
 
     const marbleTex = createMarbleColumnTextures();
     const marbleMat = new THREE.MeshStandardMaterial({
