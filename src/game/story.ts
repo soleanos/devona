@@ -305,7 +305,7 @@ export class Story {
     this.health = 100;
     this.mode(false);
     this.spawn();
-    write("tide-name", chapters[level].name);
+    write("tide-name", level === 0 ? "Le Remblai" : chapters[level].name);
     get("tide-hud").classList.remove("hidden");
     get("touch-joystick-zone").classList.remove("hidden");
     this.sound.portalEnter();
@@ -328,10 +328,20 @@ export class Story {
   }
   private mode(battle: boolean) {
     get("tide-hud").classList.toggle("battle", battle);
+    get("tide-hud").classList.remove("defending");
+    write(
+      "tide-name",
+      battle
+        ? this.cfg.foes[this.stage]
+        : this.path.length
+          ? this.cfg.name
+          : "Le Remblai",
+    );
     get("touch-joystick-zone").classList.toggle("hidden", battle);
   }
   private begin() {
     this.mode(true);
+    this.world!.relic.visible = false;
     this.velocity.set(0, 0, 0);
     this.pos.set(0, 0, this.enemyZ + 3.45);
     this.hero.root.position.copy(this.pos);
@@ -404,16 +414,20 @@ export class Story {
       this.stage++;
       this.health = Math.min(100, this.health + 15);
       if (this.life) this.spawn();
-      else this.enemy.root.visible = false;
+      else {
+        this.enemy.root.visible = false;
+        this.world!.portal.visible = true;
+      }
       this.message("Liaison rompue");
       return;
     }
     const aim = d.phase === "aim",
       def = d.phase === "defend";
+    get("tide-hud").classList.toggle("defending", def);
     const labels = aim
       ? ["Frapper au bon moment"]
       : def
-        ? ["Esquiver", "Parer"]
+        ? ["Esquive", "Parade"]
         : d.phase === "choice"
           ? [
               "Lame  +2 PA",
@@ -460,16 +474,7 @@ export class Story {
             ? d.note
             : "À toi · " + d.ap + " / 6 PA",
     );
-    write(
-      "tide-status",
-      d.hp +
-        " PV · " +
-        (this.boss ? "Boss · " : "") +
-        this.cfg.foes[this.stage] +
-        " · " +
-        d.life +
-        " PV",
-    );
+    write("tide-status", d.hp + " PV · " + "Adversaire · " + d.life + " PV");
     this.sidestep = Math.max(0, this.sidestep - dt);
     this.hero.root.position.x =
       -Math.sin((Math.PI * this.sidestep) / 0.45) * 1.25;
@@ -487,12 +492,35 @@ export class Story {
     this.enemy.ring.material.color.setHex(
       d.remaining <= 0.23 ? 0xffdc66 : 0xff4564,
     );
+    const arm = this.enemy.anchorArm;
+    const windup = def ? T.MathUtils.smoothstep(d.progress, 0, 0.66) : 0;
+    const strike = def ? T.MathUtils.smoothstep(d.progress, 0.76, 1) : 0;
+    if (this.enemy.animate) {
+      this.enemy.body.position.y = 0;
+      this.enemy.body.rotation.x = 0;
+      this.enemy.body.position.z = def
+        ? -0.22 * windup + 1.22 * strike
+        : this.impact * 4 - arc * 0.32;
+      this.enemy.animate(this.time, def ? d.progress : 0);
+    }
+    arm.rotation.x = T.MathUtils.damp(
+      arm.rotation.x,
+      -0.35 * windup + 1.96 * strike,
+      24,
+      dt,
+    );
     this.camera.position.set(
       2.1 - arc * 0.48,
       2.4 - arc * 0.24,
       this.pos.z + 4.4,
     );
-    this.camera.lookAt(0, 1.22, this.pos.z - 1.6);
+    if (this.enemy.animate && !arm.parent && this.camera.aspect > 1.2) {
+      this.camera.position.set(3.55 - arc * 0.42, 1.66, this.pos.z + 3.1);
+    } else if (arm.parent && this.camera.aspect > 1.2) {
+      this.camera.position.set(4.3, 1.65, this.pos.z + 4.3);
+    }
+    this.camera.lookAt(0, arm.parent ? 1.98 : 1.22, this.pos.z - 1.6);
+    this.world!.sky.position.copy(this.camera.position);
   }
   private message(text: string) {
     this.hint = text;
@@ -583,7 +611,8 @@ export class Story {
       this.message("Fragment · " + this.relics + "/" + this.cfg.foes.length);
     }
     if (this.life) {
-      this.enemy.body.position.y = 0.1 + 0.09 * Math.sin(this.time * 3);
+      if (this.enemy.animate) this.enemy.animate(this.time, 0);
+      else this.enemy.body.position.y = 0.1 + 0.09 * Math.sin(this.time * 3);
       if (p.z < this.enemyZ + 3.2) {
         this.begin();
         this.battle(0);
@@ -605,8 +634,14 @@ export class Story {
       0,
       p.y > 0.06,
     );
-    cam.position.set(p.x * 0.86, 4.85 + p.y * 0.16, p.z + 6.6);
-    cam.lookAt(p.x * 0.86, 1.12 + p.y * 0.18, p.z - 2.1);
+    if (!this.path.length) {
+      const offset = cam.aspect > 1.25 ? 0.82 : 0;
+      cam.position.set(p.x * 0.85 + offset, 2.15 + p.y * 0.24, p.z + 4.55);
+      cam.lookAt(p.x * 0.85 + offset, 1.26 + p.y * 0.24, p.z - 2);
+    } else {
+      cam.position.set(p.x * 0.86, 4.85 + p.y * 0.16, p.z + 6.6);
+      cam.lookAt(p.x * 0.86, 1.12 + p.y * 0.18, p.z - 2.1);
+    }
     this.world.sky.position.copy(cam.position);
     this.world.dust.position.y = Math.sin(this.time * 0.72) * 0.44;
     write(
@@ -619,15 +654,17 @@ export class Story {
             ? relic.position.x < p.x
               ? "← Fragment"
               : "Fragment →"
-            : "Avance ↑",
+            : this.path.length
+              ? "Avance ↑"
+              : "",
     );
     write(
       "tide-status",
       this.health +
         " PV · " +
-        this.stage +
-        "/" +
-        this.cfg.foes.length +
+        (this.path.length
+          ? this.stage + "/" + this.cfg.foes.length
+          : "Rejoindre la jetée") +
         " · " +
         (this.cfg.foes[this.stage] || "Zone libérée"),
     );
